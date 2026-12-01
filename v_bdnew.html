@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VirtualFit - Добавление модели в базу данных</title>
+    <link rel="icon" href="data:,">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            bg: '#F8F9FA', card: '#FFFFFF', border: '#E5E7EB',
+                            text: '#111827', muted: '#6B7280', dark: '#1F2937', black: '#000000',
+                            accent: '#3B82F6',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #E5E7EB; border-radius: 20px; }
+        input[type="file"] { display: none; }
+        
+        .chip-checkbox:checked + .chip-label {
+            background-color: #1F2937;
+            color: #FFFFFF;
+            border-color: #1F2937;
+        }
+        
+        .color-checkbox:checked + .color-swatch {
+            box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1F2937;
+            transform: scale(1.1);
+        }
+        .color-swatch { transition: all 0.2s ease; }
+
+        #image-preview-wrap {
+            display: none;
+            position: absolute; inset: 0;
+            align-items: center; justify-content: center;
+            background: #F8F9FA; border-radius: 0.75rem; overflow: hidden;
+        }
+        #image-preview-wrap.visible { display: flex; }
+        #image-preview-canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+        #image-preview-overlay {
+            position: absolute; inset: 0;
+            background: rgba(0,0,0,0.4);
+            display: flex; align-items: center; justify-content: center;
+            opacity: 0; transition: opacity 0.2s; cursor: pointer;
+        }
+        #image-preview-wrap:hover #image-preview-overlay { opacity: 1; }
+
+        #glb-preview-wrap {
+            display: none;
+            position: absolute; inset: 0;
+            align-items: center; justify-content: center; flex-direction: column;
+            background: #F8F9FA; border-radius: 0.75rem; gap: 8px;
+            padding: 12px; text-align: center; overflow: hidden;
+        }
+        #glb-preview-wrap.visible { display: flex; }
+        #glb-preview-overlay {
+            position: absolute; inset: 0;
+            background: rgba(0,0,0,0.4);
+            display: flex; align-items: center; justify-content: center;
+            opacity: 0; transition: opacity 0.2s; cursor: pointer;
+        }
+        #glb-preview-wrap:hover #glb-preview-overlay { opacity: 1; }
+
+        .field-valid {
+            border-color: #22C55E !important;
+            background-color: #F0FDF4 !important;
+        }
+        .dropzone-valid {
+            border-color: #22C55E !important;
+            background-color: #F0FDF4 !important;
+            border-style: solid !important;
+        }
+
+        /* Тултип на заблокированной кнопке */
+        #submit-btn[disabled] {
+            cursor: not-allowed;
+            position: relative;
+        }
+        #submit-btn[disabled]:hover::after {
+            content: "Заполните все обязательные поля";
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1F2937;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 500;
+            padding: 6px 10px;
+            border-radius: 6px;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 60;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        #submit-btn[disabled]:hover::before {
+            content: "";
+            position: absolute;
+            bottom: calc(100% + 2px);
+            left: 50%;
+            transform: translateX(-50%);
+            border: 6px solid transparent;
+            border-top-color: #1F2937;
+            pointer-events: none;
+            z-index: 60;
+        }
+
+        /* Модальное окно */
+        #success-modal {
+            position: fixed; inset: 0; z-index: 100;
+            display: none; align-items: center; justify-content: center;
+            background: rgba(0,0,0,0.4); backdrop-filter: blur(4px);
+        }
+        #success-modal.visible { display: flex; }
+        @keyframes popIn {
+            0% { transform: scale(0.85); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .modal-card { animation: popIn 0.25s ease-out; }
+    </style>
+</head>
+<body class="bg-brand-bg text-brand-text font-sans h-screen w-full flex flex-col overflow-hidden">
+
+    <header class="h-14 flex items-center justify-between px-6 border-b border-brand-border bg-brand-card shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <i data-lucide="layers" class="w-5 h-5 text-brand-dark"></i>
+            <div class="flex flex-col">
+                <span class="font-semibold text-sm leading-tight tracking-tight">VirtualFit</span>
+                <span class="text-[10px] text-brand-muted font-medium uppercase tracking-wider">Кабинет дизайнера</span>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-4 relative group cursor-pointer">
+            <span class="text-brand-muted font-medium text-xs">студент-дизайнер</span>
+            <div class="w-8 h-8 rounded-full bg-gray-200 overflow-hidden border border-brand-border">
+                <img src="https://i.pravatar.cc/100?img=11" alt="User" class="w-full h-full object-cover">
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-brand-muted"></i>
+            
+            <div class="absolute top-full right-0 mt-2 w-48 bg-brand-card border border-brand-border rounded-xl shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 py-1">
+                <a href="#" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text text-xs"><i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> Мои модели</a>
+                <a href="#" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text text-xs"><i data-lucide="folder" class="w-3.5 h-3.5"></i> Коллекции</a>
+                <div class="h-px bg-brand-border my-1"></div>
+                <a href="#" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text text-xs"><i data-lucide="log-out" class="w-3.5 h-3.5"></i> Выйти</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden">
+        
+        <aside class="w-[220px] bg-brand-card border-r border-brand-border flex flex-col shrink-0 z-10">
+            <div class="p-4 space-y-1">
+                <a href="index.html" class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-brand-border text-brand-text font-medium hover:bg-brand-bg transition-colors" title="Вернуться на главную">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i> На главную
+                </a>
+                <button class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-brand-bg text-brand-dark font-medium transition-colors">
+                    <i data-lucide="box" class="w-4 h-4"></i> Модели
+                </button>
+                <button class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="settings" class="w-4 h-4"></i> Настройки
+                </button>
+            </div>
+        </aside>
+
+        <section class="flex-1 flex flex-col p-6 overflow-y-auto custom-scrollbar bg-brand-bg">
+            <div class="mb-5 flex items-center justify-between shrink-0">
+                <div>
+                    <div class="flex items-center gap-2 text-xs text-brand-muted mb-1">
+                        <span>Модели</span>
+                        <i data-lucide="chevron-right" class="w-3 h-3"></i>
+                        <span>Новая запись</span>
+                    </div>
+                    <h1 class="text-2xl font-semibold tracking-tight">Добавление модели в базу данных</h1>
+                </div>
+                <button onclick="window.history.back()" class="flex items-center gap-2 text-xs font-medium text-brand-muted hover:text-brand-dark transition-colors">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i> Назад к списку
+                </button>
+            </div>
+
+            <div class="bg-brand-card border border-brand-border rounded-xl shadow-sm flex flex-col flex-1 max-w-4xl w-full mx-auto">
+                <form id="upload-form" class="flex flex-col h-full" novalidate>
+                    
+                    <div class="p-6 flex-1 overflow-y-auto custom-scrollbar space-y-6">
+                        
+                        <div class="grid grid-cols-2 gap-5">
+                            <div class="col-span-2 sm:col-span-1 space-y-4">
+                                <!-- Название -->
+                                <div>
+                                    <div class="flex items-center justify-between mb-1.5">
+                                        <label class="block text-xs font-medium text-brand-dark">Название модели <span class="text-red-500">*</span></label>
+                                        <span class="text-[10px] text-brand-muted"><span id="title-count">0</span>/80</span>
+                                    </div>
+                                    <input id="title-input" type="text" maxlength="80" required placeholder="Например: Костюм бордовый с кружевом" class="w-full px-3 py-2 bg-brand-bg border border-brand-border rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-brand-dark focus:border-brand-dark transition-all">
+                                    <p id="title-error" class="text-[10px] text-red-500 mt-1 hidden">Минимум 4 символа</p>
+                                </div>
+                                <!-- Категория -->
+                                <div>
+                                    <label class="block text-xs font-medium text-brand-dark mb-1.5">Категория <span class="text-red-500">*</span></label>
+                                    <select id="category-select" required class="w-full px-3 py-2 bg-brand-bg border border-brand-border rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-brand-dark focus:border-brand-dark transition-all appearance-none">
+                                        <option value="" disabled selected>Выберите категорию</option>
+                                        <option value="costume">Костюмы</option>
+                                        <option value="shoes">Обувь</option>
+                                        <option value="hat">Головные уборы</option>
+                                        <option value="bag">Сумки</option>
+                                        <option value="jewelry">Украшения</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <!-- Описание -->
+                            <div class="col-span-2 sm:col-span-1">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label class="block text-xs font-medium text-brand-dark">Описание <span class="text-red-500">*</span></label>
+                                    <span class="text-[10px] text-brand-muted"><span id="desc-count">0</span>/300</span>
+                                </div>
+                                <textarea id="description-input" minlength="3" maxlength="300" required placeholder="Краткое описание материалов, посадки и особенностей..." class="w-full h-[104px] px-3 py-2 bg-brand-bg border border-brand-border rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-brand-dark focus:border-brand-dark transition-all resize-none"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="h-px bg-brand-border w-full"></div>
+
+                        <div class="grid grid-cols-2 gap-5">
+                            <div>
+                                <label class="block text-xs font-medium text-brand-dark mb-1.5">Превью модели <span class="text-red-500">*</span></label>
+                                <div class="relative w-full h-32">
+                                    <label for="image-upload" class="absolute inset-0 flex flex-col items-center justify-center border-2 border-dashed border-brand-border rounded-xl bg-brand-bg hover:bg-gray-50 transition-colors cursor-pointer" id="image-dropzone">
+                                        <div class="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                                            <i data-lucide="image" class="w-6 h-6 text-brand-muted mb-2"></i>
+                                            <p class="text-xs text-brand-muted font-medium" id="image-text">Нажмите, чтобы загрузить</p>
+                                            <p class="text-[10px] text-brand-muted mt-1 opacity-70">PNG, JPG до 10 МБ</p>
+                                        </div>
+                                        <input id="image-upload" type="file" accept="image/png, image/jpeg, image/webp" />
+                                    </label>
+                                    <div id="image-preview-wrap">
+                                        <canvas id="image-preview-canvas"></canvas>
+                                        <div id="image-preview-overlay">
+                                            <i data-lucide="refresh-cw" class="w-6 h-6 text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p id="image-error" class="text-[10px] text-red-500 mt-1 hidden">Файл слишком большой (макс. 10 МБ)</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-brand-dark mb-1.5">3D Модель (.GLB) <span class="text-red-500">*</span></label>
+                                <div class="relative w-full h-32">
+                                    <label for="glb-upload" class="absolute inset-0 flex flex-col items-center justify-center border-2 border-dashed border-brand-border rounded-xl bg-brand-bg hover:bg-gray-50 transition-colors cursor-pointer" id="glb-dropzone">
+                                        <div class="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                                            <i data-lucide="box" class="w-6 h-6 text-brand-muted mb-2"></i>
+                                            <p class="text-xs text-brand-muted font-medium" id="glb-text">Нажмите, чтобы загрузить</p>
+                                            <p class="text-[10px] text-brand-muted mt-1 opacity-70">GLB до 50 МБ</p>
+                                        </div>
+                                        <input id="glb-upload" type="file" accept=".glb" />
+                                    </label>
+                                    <div id="glb-preview-wrap">
+                                        <div class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center">
+                                            <i data-lucide="check" class="w-6 h-6 text-emerald-600"></i>
+                                        </div>
+                                        <p class="text-[11px] font-medium text-brand-dark px-2 truncate max-w-full" id="glb-filename"></p>
+                                        <p class="text-[10px] text-brand-muted" id="glb-filesize"></p>
+                                        <div id="glb-preview-overlay">
+                                            <i data-lucide="refresh-cw" class="w-6 h-6 text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p id="glb-error" class="text-[10px] text-red-500 mt-1 hidden">Файл слишком большой (макс. 50 МБ)</p>
+                            </div>
+                        </div>
+
+                        <div class="h-px bg-brand-border w-full"></div>
+
+                        <div class="space-y-5">
+                            <div>
+                                <label class="block text-xs font-medium text-brand-dark mb-2">Тип ткани / Материал</label>
+                                <div class="flex flex-wrap gap-2">
+                                    <div><input type="checkbox" id="fab-1" class="chip-checkbox hidden" value="silk"><label for="fab-1" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Шёлк</label></div>
+                                    <div><input type="checkbox" id="fab-2" class="chip-checkbox hidden" value="wool"><label for="fab-2" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Шерсть</label></div>
+                                    <div><input type="checkbox" id="fab-3" class="chip-checkbox hidden" value="cotton"><label for="fab-3" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Хлопок</label></div>
+                                    <div><input type="checkbox" id="fab-4" class="chip-checkbox hidden" value="leather"><label for="fab-4" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Кожа</label></div>
+                                    <div><input type="checkbox" id="fab-5" class="chip-checkbox hidden" value="lace"><label for="fab-5" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Кружево</label></div>
+                                    <div><input type="checkbox" id="fab-6" class="chip-checkbox hidden" value="velvet"><label for="fab-6" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Бархат</label></div>
+                                    <div><input type="checkbox" id="fab-7" class="chip-checkbox hidden" value="denim"><label for="fab-7" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Деним</label></div>
+                                    <div><input type="checkbox" id="fab-8" class="chip-checkbox hidden" value="fur"><label for="fab-8" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Мех</label></div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-brand-dark mb-2">Стиль</label>
+                                <div class="flex flex-wrap gap-2">
+                                    <div><input type="checkbox" id="style-1" class="chip-checkbox hidden" value="classic"><label for="style-1" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Классика</label></div>
+                                    <div><input type="checkbox" id="style-2" class="chip-checkbox hidden" value="modern"><label for="style-2" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Современно</label></div>
+                                    <div><input type="checkbox" id="style-3" class="chip-checkbox hidden" value="retro"><label for="style-3" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Ретро</label></div>
+                                    <div><input type="checkbox" id="style-4" class="chip-checkbox hidden" value="ethno"><label for="style-4" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Этно</label></div>
+                                    <div><input type="checkbox" id="style-5" class="chip-checkbox hidden" value="casual"><label for="style-5" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Кэжуал</label></div>
+                                    <div><input type="checkbox" id="style-6" class="chip-checkbox hidden" value="street"><label for="style-6" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Стритвир</label></div>
+                                    <div><input type="checkbox" id="style-7" class="chip-checkbox hidden" value="boho"><label for="style-7" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Бохо</label></div>
+                                    <div><input type="checkbox" id="style-8" class="chip-checkbox hidden" value="sport"><label for="style-8" class="chip-label inline-block px-3 py-1.5 rounded-full border border-brand-border text-xs font-medium text-brand-muted cursor-pointer hover:border-brand-dark transition-colors select-none">Спорт</label></div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-brand-dark mb-2">Основной цвет <span class="text-[10px] text-brand-muted font-normal">(можно несколько)</span></label>
+                                <div class="flex flex-wrap items-center gap-3">
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-1" class="color-checkbox hidden" value="black"><label for="c-1" class="color-swatch w-7 h-7 rounded-full bg-black cursor-pointer block border border-gray-300"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-2" class="color-checkbox hidden" value="white"><label for="c-2" class="color-swatch w-7 h-7 rounded-full bg-white cursor-pointer block border border-gray-300"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-3" class="color-checkbox hidden" value="gray"><label for="c-3" class="color-swatch w-7 h-7 rounded-full bg-[#6B7280] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-4" class="color-checkbox hidden" value="blue"><label for="c-4" class="color-swatch w-7 h-7 rounded-full bg-[#1e3a8a] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-5" class="color-checkbox hidden" value="red"><label for="c-5" class="color-swatch w-7 h-7 rounded-full bg-[#b91c1c] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-6" class="color-checkbox hidden" value="green"><label for="c-6" class="color-swatch w-7 h-7 rounded-full bg-[#15803d] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-7" class="color-checkbox hidden" value="beige"><label for="c-7" class="color-swatch w-7 h-7 rounded-full bg-[#d4c4b7] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-8" class="color-checkbox hidden" value="yellow"><label for="c-8" class="color-swatch w-7 h-7 rounded-full bg-[#eab308] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-9" class="color-checkbox hidden" value="lightblue"><label for="c-9" class="color-swatch w-7 h-7 rounded-full bg-[#3b82f6] cursor-pointer block"></label></div>
+                                    <div class="relative flex items-center"><input type="checkbox" name="color" id="c-10" class="color-checkbox hidden" value="purple"><label for="c-10" class="color-swatch w-7 h-7 rounded-full bg-[#a855f7] cursor-pointer block"></label></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="p-4 border-t border-brand-border bg-brand-card rounded-b-xl flex items-center justify-between gap-3 shrink-0">
+                        <p id="status-msg" class="text-xs text-brand-muted"></p>
+                        <div class="flex items-center gap-3">
+                            <button type="button" class="px-5 py-2.5 rounded-lg text-sm font-medium text-brand-text bg-brand-bg border border-brand-border hover:bg-gray-100 transition-colors">
+                                Сохранить как черновик
+                            </button>
+                            <button type="submit" id="submit-btn" class="px-6 py-2.5 rounded-lg text-sm font-medium text-white bg-black hover:bg-gray-900 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                                Опубликовать
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <div id="success-modal">
+        <div class="modal-card bg-white rounded-2xl shadow-2xl border border-brand-border max-w-sm w-[90%] p-8 flex flex-col items-center text-center">
+            <div class="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mb-4">
+                <i data-lucide="check-circle-2" class="w-10 h-10 text-emerald-600"></i>
+            </div>
+            <h3 class="text-lg font-semibold text-brand-text mb-1">Успешно добавлено!</h3>
+            <p class="text-sm text-brand-muted mb-6">Модель сохранена в базе данных и уже доступна в каталоге.</p>
+            <button id="modal-close" class="w-full py-2.5 rounded-xl bg-brand-dark text-white text-sm font-medium hover:bg-gray-800 transition-colors">
+                Отлично
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = 'https://nrwseghjofosgsdqlcgj.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_KBTJO2dZE12jaD8ydewMrQ_nzgE20qT';
+
+        const { createClient } = supabase;
+        const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        lucide.createIcons();
+
+        const form = document.getElementById('upload-form');
+        const imageInput = document.getElementById('image-upload');
+        const glbInput = document.getElementById('glb-upload');
+        const imageText = document.getElementById('image-text');
+        const imageError = document.getElementById('image-error');
+        const glbError = document.getElementById('glb-error');
+        const submitBtn = document.getElementById('submit-btn');
+        const statusMsg = document.getElementById('status-msg');
+        const titleInput = document.getElementById('title-input');
+        const categorySelect = document.getElementById('category-select');
+        const descriptionInput = document.getElementById('description-input');
+        const titleError = document.getElementById('title-error');
+        const titleCount = document.getElementById('title-count');
+        const descCount = document.getElementById('desc-count');
+
+        const imagePreviewWrap = document.getElementById('image-preview-wrap');
+        const imagePreviewCanvas = document.getElementById('image-preview-canvas');
+        const glbPreviewWrap = document.getElementById('glb-preview-wrap');
+        const glbFilename = document.getElementById('glb-filename');
+        const glbFilesize = document.getElementById('glb-filesize');
+
+        const successModal = document.getElementById('success-modal');
+
+        const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+        const MAX_GLB_SIZE = 50 * 1024 * 1024;
+        const TITLE_MIN = 4;
+        const TITLE_MAX = 80;
+        const DESC_MAX = 300;
+
+        let isValidImage = false;
+        let isValidGlb = false;
+        let imageFile = null;
+        let glbFile = null;
+
+        function markField(el, valid) {
+            if (valid) el.classList.add('field-valid');
+            else el.classList.remove('field-valid');
+        }
+
+        function validateTitle() {
+            const len = titleInput.value.trim().length;
+            const ok = len >= TITLE_MIN && len <= TITLE_MAX;
+            markField(titleInput, ok);
+            titleError.classList.toggle('hidden', len >= TITLE_MIN || len === 0);
+            titleCount.textContent = titleInput.value.length;
+            return ok;
+        }
+
+        function validateDescription() {
+            const len = descriptionInput.value.trim().length;
+            const ok = len > 0 && len <= DESC_MAX;
+            markField(descriptionInput, ok);
+            descCount.textContent = descriptionInput.value.length;
+            return ok;
+        }
+
+        function validateCategory() {
+            const ok = categorySelect.value !== '';
+            markField(categorySelect, ok);
+            return ok;
+        }
+
+        function updateSubmitButton() {
+            const titleOk = titleInput.value.trim().length >= TITLE_MIN && titleInput.value.trim().length <= TITLE_MAX;
+            const catOk = categorySelect.value !== '';
+            const descOk = descriptionInput.value.trim().length > 3 && descriptionInput.value.trim().length <= DESC_MAX;
+            submitBtn.disabled = !(isValidImage && isValidGlb && titleOk && catOk && descOk);
+        }
+
+        titleInput.addEventListener('input', () => { validateTitle(); updateSubmitButton(); });
+        descriptionInput.addEventListener('input', function() {
+            if (this.value.length > DESC_MAX) this.value = this.value.slice(0, DESC_MAX);
+            validateDescription();
+            updateSubmitButton();
+        });
+        categorySelect.addEventListener('change', () => { validateCategory(); updateSubmitButton(); });
+
+        function renderImagePreview(file) {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxW = 400;
+                    const maxH = 400;
+                    let w = img.width;
+                    let h = img.height;
+                    const ratio = Math.min(maxW / w, maxH / h, 1);
+                    w = Math.round(w * ratio);
+                    h = Math.round(h * ratio);
+                    imagePreviewCanvas.width = w;
+                    imagePreviewCanvas.height = h;
+                    const ctx = imagePreviewCanvas.getContext('2d');
+                    ctx.clearRect(0, 0, w, h);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    imagePreviewWrap.classList.add('visible');
+                    document.getElementById('image-dropzone').style.display = 'none';
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        imageInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const dropzone = document.getElementById('image-dropzone');
+            if (file.size > MAX_IMAGE_SIZE) {
+                imageError.classList.remove('hidden');
+                imageText.textContent = 'Ошибка загрузки';
+                imageText.classList.add('text-red-500');
+                this.value = '';
+                imageFile = null;
+                isValidImage = false;
+                dropzone.classList.remove('dropzone-valid');
+                updateSubmitButton();
+                return;
+            }
+            imageError.classList.add('hidden');
+            imageFile = file;
+            isValidImage = true;
+            dropzone.classList.add('dropzone-valid');
+            renderImagePreview(file);
+            updateSubmitButton();
+        });
+
+        imagePreviewWrap.addEventListener('click', () => imageInput.click());
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        }
+
+        glbInput.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const dropzone = document.getElementById('glb-dropzone');
+            if (file.size > MAX_GLB_SIZE) {
+                glbError.classList.remove('hidden');
+                document.getElementById('glb-text').textContent = 'Ошибка загрузки';
+                document.getElementById('glb-text').classList.add('text-red-500');
+                this.value = '';
+                glbFile = null;
+                isValidGlb = false;
+                dropzone.classList.remove('dropzone-valid');
+                updateSubmitButton();
+                return;
+            }
+            glbError.classList.add('hidden');
+            glbFile = file;
+            isValidGlb = true;
+            dropzone.classList.add('dropzone-valid');
+            dropzone.style.display = 'none';
+            glbFilename.textContent = file.name;
+            glbFilesize.textContent = formatSize(file.size);
+            glbPreviewWrap.classList.add('visible');
+            updateSubmitButton();
+        });
+
+        glbPreviewWrap.addEventListener('click', () => glbInput.click());
+
+        function getCheckedValues(name) {
+            return Array.from(document.querySelectorAll('input[name="' + name + '"]:checked')).map(el => el.value);
+        }
+        function getCheckedChipValuesByPrefix(prefix) {
+            return Array.from(document.querySelectorAll('.chip-checkbox:checked')).filter(el => el.id.startsWith(prefix)).map(el => el.value);
+        }
+        
+        // === Генерация уникального имени файла (латиница + timestamp) ===
+const TRANSLIT_MAP = {
+    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i',
+    'й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t',
+    'у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'',
+    'э':'e','ю':'yu','я':'ya','і':'i','ї':'yi','є':'ye','ґ':'g'
+};
+
+function uniqueFilename(originalName) {
+    const dot = originalName.lastIndexOf('.');
+    const ext = dot > -1 ? originalName.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+    let base = dot > -1 ? originalName.slice(0, dot) : originalName;
+
+    // транслитерация кириллицы
+    base = base.toLowerCase().split('').map(ch =>
+        TRANSLIT_MAP[ch] !== undefined ? TRANSLIT_MAP[ch] : ch
+    ).join('');
+
+    // оставляем только безопасные символы
+    base = base.replace(/[^a-z0-9_-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    if (!base) base = 'file';
+    base = base.slice(0, 40);
+
+    const rand = (crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10));
+    return base + '-' + Date.now() + '-' + rand + (ext ? '.' + ext : '');
+}
+
+
+
+        async function uploadFile(bucket, file, filename) {
+            const { error } = await sb.storage
+                .from(bucket)
+                .upload(filename, file, { cacheControl: '3600', upsert: false });
+            if (error) throw new Error('Storage [' + bucket + ']: ' + error.message);
+            const { data: publicData } = sb.storage.from(bucket).getPublicUrl(filename);
+            return publicData.publicUrl;
+        }
+
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const titleOk = validateTitle();
+            const descOk = validateDescription();
+            const catOk = validateCategory();
+
+            if (!isValidImage || !isValidGlb || !titleOk || !descOk || !catOk) {
+                statusMsg.textContent = 'Заполните все обязательные поля корректно';
+                statusMsg.classList.add('text-red-500');
+                return;
+            }
+
+            const title = titleInput.value.trim();
+            const category = categorySelect.value;
+            const description = descriptionInput.value.trim();
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Загрузка...';
+            statusMsg.textContent = 'Загружаем превью...';
+            statusMsg.classList.remove('text-red-500', 'text-green-600');
+
+            try {
+                const previewName = uniqueFilename(imageFile.name);
+                const previewUrl = await uploadFile('previews', imageFile, previewName);
+
+                statusMsg.textContent = 'Загружаем 3D-модель...';
+                const glbName = uniqueFilename(glbFile.name);
+                const modelUrl = await uploadFile('models', glbFile, glbName);
+
+                statusMsg.textContent = 'Сохраняем в базу данных...';
+
+                const fabrics = getCheckedChipValuesByPrefix('fab-');
+                const styles = getCheckedChipValuesByPrefix('style-');
+                const colors = getCheckedValues('color');
+
+                const { error: insertError } = await sb.from('models').insert({
+                    title: title,
+                    category: category,
+                    description: description,
+                    fabrics: fabrics,
+                    styles: styles,
+                    colors: colors,
+                    preview_url: previewUrl,
+                    model_url: modelUrl
+                });
+
+                if (insertError) throw new Error('DB: ' + insertError.message);
+
+                statusMsg.textContent = '';
+                successModal.classList.add('visible');
+
+            } catch (err) {
+                console.error(err);
+                statusMsg.textContent = 'Ошибка: ' + err.message;
+                statusMsg.classList.add('text-red-500');
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Опубликовать';
+            }
+        });
+
+        document.getElementById('modal-close').addEventListener('click', () => {
+            successModal.classList.remove('visible');
+            resetForm();
+        });
+
+        function resetForm() {
+            form.reset();
+            isValidImage = false;
+            isValidGlb = false;
+            imageFile = null;
+            glbFile = null;
+
+            document.getElementById('image-dropzone').style.display = '';
+            document.getElementById('image-dropzone').classList.remove('dropzone-valid');
+            document.getElementById('glb-dropzone').style.display = '';
+            document.getElementById('glb-dropzone').classList.remove('dropzone-valid');
+            imagePreviewWrap.classList.remove('visible');
+            glbPreviewWrap.classList.remove('visible');
+
+            imageText.textContent = 'Нажмите, чтобы загрузить';
+            imageText.classList.remove('text-red-500', 'text-brand-dark', 'font-semibold');
+            document.getElementById('glb-text').textContent = 'Нажмите, чтобы загрузить';
+            document.getElementById('glb-text').classList.remove('text-red-500', 'text-brand-dark', 'font-semibold');
+
+            imageError.classList.add('hidden');
+            glbError.classList.add('hidden');
+
+            titleInput.classList.remove('field-valid');
+            categorySelect.classList.remove('field-valid');
+            descriptionInput.classList.remove('field-valid');
+
+            titleCount.textContent = '0';
+            descCount.textContent = '0';
+            titleError.classList.add('hidden');
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Опубликовать';
+            statusMsg.textContent = '';
+            statusMsg.classList.remove('text-red-500', 'text-green-600');
+        }
+
+        // инициализация кнопки при загрузке
+        updateSubmitButton();
+    </script>
+</body>
+</html>

@@ -1,0 +1,1374 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VirtualFit - 3D Виртуальная примерочная</title>
+    <link rel="icon" href="data:,">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            bg: '#F8F9FA', card: '#FFFFFF', border: '#E5E7EB',
+                            text: '#111827', muted: '#6B7280', dark: '#1F2937', black: '#000000',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #E5E7EB; border-radius: 20px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: #D1D5DB; }
+        .active-tab { background-color: #F3F4F6; color: #111827; font-weight: 500; }
+        .layer-hidden { opacity: 0.4; text-decoration: line-through; }
+        #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; cursor: grab; }
+        .ui-overlay { z-index: 10; pointer-events: none; }
+        .ui-overlay * { pointer-events: auto; }
+        .color-swatch.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000; }
+        .hidden-layer { display: none !important; }
+        #loading-overlay { position: absolute; inset: 0; background: rgba(248,249,250,.88); display: none; align-items: center; justify-content: center; z-index: 50; backdrop-filter: blur(2px); }
+
+        .brightness-slider { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; background: #E5E7EB; outline: none; }
+        .brightness-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #1F2937; cursor: pointer; border: 2px solid #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+        .brightness-slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #1F2937; cursor: pointer; border: 2px solid #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+
+        body.space-pressed #canvas-container { cursor: grab; }
+        body.space-pressed #canvas-container:active { cursor: grabbing; }
+
+        .dropdown-menu { display: none; }
+        .dropdown-menu.show { display: block; }
+
+        /* Панель подробностей модели (поверх каталога) */
+        #model-detail {
+            position: absolute; inset: 0; z-index: 30;
+            background: #FFFFFF;
+            display: flex; flex-direction: column;
+            transform: translateX(100%);
+            transition: transform .28s ease;
+            pointer-events: none;
+        }
+        #model-detail.open { transform: translateX(0); pointer-events: auto; }
+        .detail-chip {
+            display: inline-block; padding: 4px 12px;
+            border: 1px solid #E5E7EB; border-radius: 9999px;
+            font-size: 11px; font-weight: 500; color: #6B7280;
+            background: #F8F9FA;
+        }
+        .card-fade { animation: cardIn .35s ease both; }
+        @keyframes cardIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    </style>
+</head>
+<body class="bg-brand-bg text-brand-text font-sans h-screen flex flex-col overflow-hidden text-sm">
+
+    <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+    <header class="h-14 flex items-center justify-between px-6 border-b border-brand-border bg-brand-card shrink-0 z-20 relative">
+        <div class="flex items-center gap-2">
+            <i data-lucide="layers" class="w-5 h-5 text-brand-dark"></i>
+            <span class="font-semibold text-lg tracking-tight">VirtualFit</span>
+        </div>
+        <div class="flex items-center gap-4 relative group cursor-pointer">
+            <span class="text-brand-muted font-medium">студент-дизайнер</span>
+            <div class="w-8 h-8 rounded-full bg-gray-200 overflow-hidden border border-brand-border">
+                <img src="https://i.pravatar.cc/100?img=11" alt="User" class="w-full h-full object-cover">
+            </div>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-brand-muted"></i>
+            <div class="absolute top-full right-0 mt-2 w-48 bg-brand-card border border-brand-border rounded-xl shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 py-1">
+                <a href="#" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text"><i data-lucide="user" class="w-4 h-4"></i> Мои образы</a>
+                <a href="collection.html" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text"><i data-lucide="folder" class="w-4 h-4"></i> Коллекции</a>
+                <div class="h-px bg-brand-border my-1"></div>
+                <a href="vhod.html" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text"><i data-lucide="log-out" class="w-4 h-4"></i> Выйти</a>
+            </div>
+        </div>
+    </header>
+
+    <!-- БАННЕР РЕЖИМА РЕДАКТИРОВАНИЯ -->
+    <div id="edit-banner" class="hidden h-11 bg-amber-400 text-amber-950 items-center justify-between px-6 shrink-0 z-20 relative">
+        <div class="flex items-center gap-2 font-medium text-xs">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+            <span>Режим редактирования образа: <b id="edit-banner-name"></b> — измените вещи на манекене и нажмите «Сохранить изменения»</span>
+        </div>
+        <button id="edit-cancel-btn" class="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/60 hover:bg-amber-500 text-amber-950 text-xs font-semibold transition-colors">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i> Отменить редактирование
+        </button>
+    </div>
+
+    <!-- ОСНОВНОЙ КОНТЕНТ -->
+    <main class="flex-1 flex overflow-hidden">
+
+        <!-- ЛЕВАЯ ПАНЕЛЬ -->
+        <aside class="w-[240px] bg-brand-card border-r border-brand-border flex flex-col shrink-0 overflow-y-auto custom-scrollbar z-20 relative">
+            <div class="p-4 space-y-1" id="category-tabs">
+                <button data-category="costume" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg active-tab transition-colors">
+                    <i data-lucide="shirt" class="w-4 h-4"></i> Костюмы
+                </button>
+                <button data-category="shoes" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="footprints" class="w-4 h-4"></i> Обувь
+                </button>
+                <button data-category="hat" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="crown" class="w-4 h-4"></i> Головные уборы
+                </button>
+                <button data-category="bags" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="shopping-bag" class="w-4 h-4"></i> Сумки
+                </button>
+                <button data-category="accessory" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="gem" class="w-4 h-4"></i> Украшения
+                </button>
+                <a href="collection.html" class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="folder" class="w-4 h-4"></i> Коллекции
+                </a>
+            </div>
+
+            <div class="h-px bg-brand-border mx-4"></div>
+
+            <div class="p-4 space-y-4">
+                <div>
+                    <div class="flex items-center justify-between cursor-pointer group" onclick="toggleAccordion('fabric-options')">
+                        <span class="font-medium text-brand-text">Тип ткани</span>
+                        <i data-lucide="chevron-up" class="w-4 h-4 text-brand-muted group-hover:text-brand-text transition-colors"></i>
+                    </div>
+                    <div class="mt-3 space-y-2" id="fabric-options">
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="silk" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Шёлк</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="wool" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Шерсть</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="cotton" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Хлопок</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="leather" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Кожа</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="lace" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Кружево</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="velvet" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Бархат</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="denim" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Деним</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="fabric" value="metal" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Металл</span></label>
+                    </div>
+                </div>
+                <div class="h-px bg-brand-border"></div>
+                <div>
+                    <div class="flex items-center justify-between cursor-pointer group" onclick="toggleAccordion('style-options')">
+                        <span class="font-medium text-brand-text">Стиль</span>
+                        <i data-lucide="chevron-up" class="w-4 h-4 text-brand-muted group-hover:text-brand-text transition-colors"></i>
+                    </div>
+                    <div class="mt-3 space-y-2" id="style-options">
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="classic" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Классика</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="modern" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Современно</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="retro" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Ретро</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="ethno" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Этно</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="casual" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Кэжуал</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="street" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Стритвир</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="boho" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Бохо</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" name="style" value="sport" class="rounded border-gray-300 text-brand-dark w-4 h-4"><span class="text-brand-muted">Спорт</span></label>
+                    </div>
+                </div>
+                <div class="h-px bg-brand-border"></div>
+                <div>
+                    <div class="flex items-center justify-between cursor-pointer group">
+                        <span class="font-medium text-brand-text">Цвет</span>
+                        <i data-lucide="chevron-up" class="w-4 h-4 text-brand-muted group-hover:text-brand-text transition-colors"></i>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-2" id="color-filters">
+                        <button data-color="black" title="Чёрный" class="w-6 h-6 rounded-full bg-black border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="white" title="Белый" class="w-6 h-6 rounded-full bg-white border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="gray" title="Серый" class="w-6 h-6 rounded-full bg-gray-500 border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="blue" title="Синий" class="w-6 h-6 rounded-full bg-blue-900 border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="red" title="Красный" class="w-6 h-6 rounded-full bg-[#b91c1c] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="burgundy" title="Бордовый" class="w-6 h-6 rounded-full bg-[#7f1d3a] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="green" title="Зелёный" class="w-6 h-6 rounded-full bg-emerald-700 border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="yellow" title="Жёлтый" class="w-6 h-6 rounded-full bg-[#eab308] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="beige" title="Бежевый" class="w-6 h-6 rounded-full bg-[#d4c4b7] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="lightblue" title="Голубой" class="w-6 h-6 rounded-full bg-[#7dd3fc] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="purple" title="Фиолетовый" class="w-6 h-6 rounded-full bg-[#7e22ce] border border-gray-300 hover:scale-110 transition-transform"></button>
+                        <button data-color="all" class="text-xs text-brand-muted font-medium ml-1 hover:text-brand-text">все</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 mt-auto">
+                <button id="reset-filters" class="w-full flex items-center justify-center gap-2 py-2 border border-brand-border rounded-lg text-brand-muted hover:bg-brand-bg transition-colors">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Сбросить фильтры
+                </button>
+            </div>
+        </aside>
+
+        <!-- ЦЕНТРАЛЬНАЯ ЗОНА -->
+        <section class="flex-1 relative flex flex-col items-center justify-center bg-brand-bg overflow-hidden">
+            <div id="canvas-container"></div>
+
+            <div id="loading-overlay">
+                <div class="flex flex-col items-center gap-3">
+                    <i data-lucide="loader-2" class="w-8 h-8 text-brand-dark animate-spin"></i>
+                    <span id="loading-text" class="text-brand-dark font-medium">Загрузка 3D модели...</span>
+                </div>
+            </div>
+
+            <div class="ui-overlay absolute inset-0 flex flex-col items-center justify-center">
+
+                <div class="absolute top-6 right-6 flex flex-col gap-2 pointer-events-auto w-[240px]">
+                    <div class="bg-brand-card rounded-xl shadow-sm border border-brand-border px-4 py-3 flex items-center gap-3">
+                        <i data-lucide="sun" class="w-4 h-4 text-brand-muted shrink-0"></i>
+                        <input type="range" id="brightness-slider" class="brightness-slider flex-1" min="0" max="3" step="0.1" value="1" title="Общая яркость света">
+                        <span id="brightness-value" class="text-xs font-medium text-brand-text w-8 text-right shrink-0">1.0</span>
+                    </div>
+
+                    <div class="relative w-full">
+                        <button id="bg-dropdown-btn" class="w-full bg-brand-card rounded-xl shadow-sm border border-brand-border px-4 py-2.5 flex items-center justify-between gap-2 font-medium text-brand-text hover:bg-gray-50 transition-colors">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="image" class="w-4 h-4 text-brand-dark"></i> Выбрать фон
+                            </div>
+                            <i data-lucide="chevron-down" class="w-4 h-4 text-brand-muted"></i>
+                        </button>
+                        <div id="bg-dropdown-menu" class="dropdown-menu absolute top-full left-0 right-0 mt-2 bg-brand-card border border-brand-border rounded-xl shadow-lg py-1 z-50">
+                            <button data-bg="default" class="w-full text-left px-4 py-2 hover:bg-brand-bg text-brand-text text-sm flex items-center gap-2 transition-colors">
+                                <i data-lucide="sun" class="w-4 h-4 text-brand-muted"></i> Стандартный светлый
+                            </button>
+                            <div class="h-px bg-brand-border my-1"></div>
+                            <button data-bg="new-year" class="w-full text-left px-4 py-2 hover:bg-brand-bg text-brand-text text-sm flex items-center gap-2 transition-colors">
+                                <i data-lucide="sparkles" class="w-4 h-4 text-brand-dark"></i> Новогодняя коллекция
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="absolute top-6 left-6 flex items-center justify-center w-10 h-10 bg-brand-card rounded-full shadow-sm border border-brand-border cursor-pointer hover:bg-gray-50 transition-colors pointer-events-auto" id="reset-camera">
+                    <i data-lucide="rotate-3d" class="w-5 h-5 text-brand-muted"></i>
+                </div>
+
+                <button class="absolute left-6 top-1/2 -translate-y-1/2 w-10 h-10 bg-brand-card rounded-full shadow-sm border border-brand-border flex items-center justify-center hover:bg-gray-50 transition-colors z-10 pointer-events-auto" id="prev-model">
+                    <i data-lucide="arrow-left" class="w-5 h-5 text-brand-dark"></i>
+                </button>
+                <button class="absolute right-6 top-1/2 -translate-y-1/2 w-10 h-10 bg-brand-card rounded-full shadow-sm border border-brand-border flex items-center justify-center hover:bg-gray-50 transition-colors z-10 pointer-events-auto" id="next-model">
+                    <i data-lucide="arrow-right" class="w-5 h-5 text-brand-dark"></i>
+                </button>
+
+                <div class="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 pointer-events-auto whitespace-nowrap">
+
+                    <div class="relative">
+                        <button id="save-look-btn" class="flex items-center gap-2 bg-brand-dark text-white px-4 py-2.5 rounded-xl font-medium shadow-md hover:bg-gray-800 transition-colors">
+                            <i data-lucide="bookmark" class="w-4 h-4"></i> <span id="save-look-label">Сохранить образ</span>
+                        </button>
+                        <div id="save-menu" class="hidden absolute bottom-full left-0 mb-2 w-72 bg-brand-card border border-brand-border rounded-xl shadow-lg py-2 z-50">
+                            <p id="save-menu-title" class="px-4 pt-1 pb-2 text-[10px] font-semibold uppercase tracking-wider text-brand-muted">Сохранить образ</p>
+                            <div class="px-4 pb-2">
+                                <label class="block text-xs font-medium text-brand-text mb-1">Название образа <span class="text-red-500">*</span></label>
+                                <input id="look-name-input" type="text" maxlength="60" placeholder="Например: Зимний образ №1" class="w-full px-2.5 py-1.5 bg-brand-bg border border-brand-border rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-brand-dark">
+                                <p id="look-name-error" class="hidden text-[10px] text-red-500 mt-1">Введите название образа</p>
+                            </div>
+                            <div class="px-4 pb-1">
+                                <label class="block text-xs font-medium text-brand-text mb-1">Коллекция <span class="text-red-500">*</span></label>
+                            </div>
+                            <div id="save-collections-list" class="max-h-36 overflow-y-auto custom-scrollbar"></div>
+                            <div class="h-px bg-brand-border my-1"></div>
+                            <div class="px-3 py-1">
+                                <button id="new-collection-btn" class="w-full flex items-center gap-2 px-1 py-1.5 text-brand-dark font-medium hover:bg-brand-bg rounded-lg transition-colors text-left text-xs">
+                                    <i data-lucide="plus-circle" class="w-4 h-4"></i> Новая коллекция
+                                </button>
+                                <div id="new-collection-form" class="hidden items-center gap-1.5 mt-1">
+                                    <input id="new-collection-name" type="text" maxlength="60" placeholder="Название коллекции" class="flex-1 min-w-0 px-2.5 py-1.5 bg-brand-bg border border-brand-border rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-brand-dark">
+                                    <button id="new-collection-ok" class="w-8 h-8 shrink-0 rounded-lg bg-brand-dark text-white flex items-center justify-center hover:bg-gray-800" title="Создать и сохранить">
+                                        <i data-lucide="check" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="h-px bg-brand-border my-1"></div>
+                            <a href="collection.html" class="flex items-center gap-2 px-4 py-1.5 hover:bg-brand-bg text-brand-muted text-xs font-medium">
+                                <i data-lucide="folder" class="w-4 h-4"></i> Открыть коллекции →
+                            </a>
+                        </div>
+                    </div>
+
+                    <label class="flex items-center gap-2 bg-brand-card text-brand-text px-4 py-2.5 rounded-xl font-medium shadow-sm border border-brand-border hover:bg-gray-50 transition-colors cursor-pointer">
+                        <i data-lucide="upload" class="w-4 h-4"></i> Загрузить .GLB
+                        <input type="file" id="glb-upload" accept=".glb" class="hidden">
+                    </label>
+
+                    <div class="flex bg-brand-card border border-brand-border rounded-xl p-1 shadow-sm" id="view-buttons">
+                        <button data-view="front" class="px-3 py-1.5 rounded-lg bg-brand-bg text-brand-dark font-medium text-xs transition-colors">Спереди (0°)</button>
+                        <button data-view="right" class="px-3 py-1.5 rounded-lg text-brand-muted hover:text-brand-dark text-xs transition-colors">Справа (90°)</button>
+                        <button data-view="back" class="px-3 py-1.5 rounded-lg text-brand-muted hover:text-brand-dark text-xs transition-colors">Сзади (180°)</button>
+                        <button data-view="left" class="px-3 py-1.5 rounded-lg text-brand-muted hover:text-brand-dark text-xs transition-colors">Слева (270°)</button>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- ПРАВАЯ ПАНЕЛЬ -->
+        <aside class="w-[360px] bg-brand-card border-l border-brand-border flex flex-col shrink-0 z-20 relative">
+            <!-- ПАНЕЛЬ ПОДРОБНОСТЕЙ -->
+            <div id="model-detail">
+                <div class="p-5 border-b border-brand-border flex items-center gap-3 shrink-0">
+                    <button id="detail-back" class="w-9 h-9 rounded-full border border-brand-border flex items-center justify-center hover:bg-brand-bg transition-colors shrink-0" title="Назад к каталогу">
+                        <i data-lucide="arrow-left" class="w-4 h-4 text-brand-dark"></i>
+                    </button>
+                    <h2 class="text-base font-semibold truncate" id="detail-title">Модель</h2>
+                </div>
+                <div class="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-5">
+                    <div class="aspect-square bg-brand-bg rounded-xl overflow-hidden flex items-center justify-center border border-brand-border">
+                        <img id="detail-image" src="" alt="" class="max-w-full max-h-full object-contain">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="detail-category" class="detail-chip"></span>
+                        <span id="detail-source" class="detail-chip hidden"></span>
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-brand-muted mb-2">Описание</h3>
+                        <p id="detail-description" class="text-sm text-brand-text leading-relaxed"></p>
+                    </div>
+                    <div id="detail-fabrics-wrap">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-brand-muted mb-2">Материалы</h3>
+                        <div id="detail-fabrics" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <div id="detail-styles-wrap">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-brand-muted mb-2">Стиль</h3>
+                        <div id="detail-styles" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <div id="detail-colors-wrap">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-brand-muted mb-2">Цвета</h3>
+                        <div id="detail-colors" class="flex flex-wrap gap-2.5"></div>
+                    </div>
+                </div>
+                <div class="p-5 border-t border-brand-border shrink-0">
+                    <button id="detail-tryon" class="w-full flex items-center justify-center gap-2 py-2.5 bg-brand-dark text-white rounded-xl font-medium hover:bg-gray-800 transition-colors">
+                        <i data-lucide="shirt" class="w-4 h-4"></i> Примерить
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-5 border-b border-brand-border shrink-0">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-semibold">Каталог</h2>
+                    <span id="results-count" class="bg-brand-bg text-brand-muted text-xs font-medium px-2 py-1 rounded-md">0</span>
+                </div>
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-brand-muted"></i>
+                    <input type="text" id="search-input" placeholder="Поиск по каталогу" class="w-full pl-9 pr-4 py-2 bg-brand-bg border border-brand-border rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-brand-dark focus:border-brand-dark transition-all">
+                </div>
+                <p class="text-xs text-brand-muted mt-3">Найдено моделей: <span id="found-count">0</span></p>
+            </div>
+
+            <div class="flex-1 overflow-y-auto custom-scrollbar p-5">
+                <div id="catalog-grid" class="grid grid-cols-2 gap-4"></div>
+                <div id="no-results" class="hidden text-center text-brand-muted mt-10">
+                    <i data-lucide="search-x" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                    <p>Ничего не найдено</p>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Уведомление -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 bg-brand-dark text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 pointer-events-none z-[100] whitespace-nowrap flex items-center gap-2"></div>
+
+    <!-- НИЖНЯЯ ПАНЕЛЬ -->
+    <footer class="h-20 bg-brand-card border-t border-brand-border flex items-center justify-between px-6 shrink-0 z-20 relative">
+        <div class="flex items-center gap-4" id="layers-container">
+            <span class="text-xs font-medium text-brand-muted mr-2">Слои образа</span>
+
+            <div class="hidden-layer flex items-center gap-2 px-3 py-2 bg-brand-bg rounded-lg border border-brand-border group cursor-pointer hover:border-brand-muted transition-colors" id="layer-costume" data-layer="costume">
+                <i data-lucide="shirt" class="w-4 h-4 text-brand-dark"></i>
+                <span class="text-xs font-medium text-brand-dark">Костюм</span>
+                <div class="w-px h-4 bg-brand-border mx-1"></div>
+                <i data-lucide="eye" class="w-4 h-4 text-brand-muted group-hover:text-brand-dark transition-colors"></i>
+            </div>
+
+            <div class="hidden-layer flex items-center gap-2 px-3 py-2 bg-brand-bg rounded-lg border border-brand-border group cursor-pointer hover:border-brand-muted transition-colors" id="layer-shoes" data-layer="shoes">
+                <i data-lucide="footprints" class="w-4 h-4 text-brand-dark"></i>
+                <span class="text-xs font-medium text-brand-dark">Обувь</span>
+                <div class="w-px h-4 bg-brand-border mx-1"></div>
+                <i data-lucide="eye" class="w-4 h-4 text-brand-muted group-hover:text-brand-dark transition-colors"></i>
+            </div>
+
+            <div class="hidden-layer flex items-center gap-2 px-3 py-2 bg-brand-bg rounded-lg border border-brand-border group cursor-pointer hover:border-brand-muted transition-colors" id="layer-hat" data-layer="hat">
+                <i data-lucide="crown" class="w-4 h-4 text-brand-dark"></i>
+                <span class="text-xs font-medium text-brand-dark">Головной убор</span>
+                <div class="w-px h-4 bg-brand-border mx-1"></div>
+                <i data-lucide="eye" class="w-4 h-4 text-brand-muted group-hover:text-brand-dark transition-colors"></i>
+            </div>
+
+            <div class="hidden-layer flex items-center gap-2 px-3 py-2 bg-brand-bg rounded-lg border border-brand-border group cursor-pointer hover:border-brand-muted transition-colors" id="layer-accessory" data-layer="accessory">
+                <i data-lucide="gem" class="w-4 h-4 text-brand-dark"></i>
+                <span class="text-xs font-medium text-brand-dark">Аксессуары</span>
+                <div class="w-px h-4 bg-brand-border mx-1"></div>
+                <i data-lucide="eye" class="w-4 h-4 text-brand-muted group-hover:text-brand-dark transition-colors"></i>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <a href="v_bdnew.html" class="flex items-center gap-2 bg-brand-card text-brand-text px-5 py-2.5 rounded-xl font-medium shadow-sm border border-brand-border hover:bg-gray-50 transition-colors">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> Загрузить модель в БД
+            </a>
+            <a href="collection.html" class="flex items-center gap-2 bg-black text-white px-6 py-2.5 rounded-xl font-medium shadow-sm hover:bg-gray-900 transition-colors">
+                <i data-lucide="folder" class="w-4 h-4"></i> Коллекции
+            </a>
+        </div>
+    </footer>
+
+    <!-- СКРИПТЫ -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+        import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+        /* ══════════════════════════════════════════════════════════════
+           ЛОКАЛЬНЫЕ МОДЕЛИ  (картинки: /images,  3D-файлы: /models)
+           ⚙️ Если имена файлов другие — поменяйте img / glb ниже.
+           Дополнительно код сам пробует варианты 1.jpg / 1.png / dress1.glb и т.п.
+           ══════════════════════════════════════════════════════════════ */
+        const LOCAL_MODELS = [
+            {
+                id: 'local-1',
+                title: 'Платье «Алый вечер»',
+                category: 'costume',
+                description: 'Вечернее платье алого оттенка с открытыми плечами и плавно расходящейся юбкой в пол.',
+                fabrics: ['silk'],
+                styles: ['classic'],
+                colors: ['red'],
+                img: 'images/борд_корот.png',
+                glb: 'models/!борд_платье.glb',
+                stems: ['1', 'dress1', 'plate1', 'model1', 'kostyum1']
+            },
+            {
+                id: 'local-2',
+                title: 'Платье «Бохо-рассвет»',
+                category: 'costume',
+                description: 'Свободное платье в стиле бохо: контраст чёрного и белого, лёгкие рукава и мягкий силуэт.',
+                fabrics: ['cotton', 'lace'],
+                styles: ['boho'],
+                colors: ['black', 'white'],
+                img: 'images/костюмвцветочек.png',
+                glb: 'models/!костюмвцветочек.glb',
+                stems: ['2', 'dress2', 'plate2', 'model2', 'kostyum2']
+            },
+            {
+                id: 'local-3',
+                title: 'Платье «Солнечный блюз»',
+                category: 'costume',
+                description: 'Яркое платье с жёлтым верхом и синей юбкой — акцентный образ для летней коллекции.',
+                fabrics: ['silk', 'cotton'],
+                styles: ['classic'],
+                colors: ['yellow', 'blue'],
+                img: 'images/платье_желтосинее.png',
+                glb: 'models/!платьежелтосинее.glb',
+                stems: ['3', 'dress3', 'plate3', 'model3', 'kostyum3']
+            },
+            {
+                id: 'local-4',
+                title: 'Костюм «Изумрудная ночь»',
+                category: 'costume',
+                description: 'Строгий костюм в чёрно-зелёной гамме с приталенным жакетом и прямыми брюками.',
+                fabrics: ['velvet'],
+                styles: ['classic'],
+                colors: ['black', 'green'],
+                img: 'images/черноезеленоеплатье.png',
+                glb: 'models/!платьечернозеленое.glb',
+                stems: ['4', 'dress4', 'plate4', 'model4', 'kostyum4']
+            },
+            {
+                id: 'local-5',
+                title: 'Платье «Графика»',
+                category: 'costume',
+                description: 'Минималистичное чёрно-белое платье с чёткими линиями кроя и акцентной отделкой.',
+                fabrics: ['cotton', 'silk'],
+                styles: ['classic'],
+                colors: ['black', 'white'],
+                img: 'images/черныйкостюм.png',
+                glb: 'models/!костюм_черный.glb',
+                stems: ['5', 'dress5', 'plate5', 'model5', 'kostyum5']
+            },
+            {
+                id: 'local-6',
+                title: 'Ботинки',
+                category: 'shoes',
+                description: 'Классические кожаные ботинки чёрного цвета на устойчивой подошве — база любого образа.',
+                fabrics: ['leather'],
+                styles: ['classic'],
+                colors: ['black'],
+                img: 'images/ботинкичерные.png',
+                glb: 'models/ботинкичерные.glb',
+                stems: ['6', 'shoes', 'botinki', 'boots', 'shoe', 'obuv']
+            },
+            {
+                id: 'local-7',
+                title: 'Шляпа «Бордо»',
+                category: 'hat',
+                description: 'Шерстяная шляпа бордового оттенка с мягкими полями — тёплый акцент классического образа.',
+                fabrics: ['wool'],
+                styles: ['classic'],
+                colors: ['burgundy'],
+                img: 'images/шляпа_борд.png',
+                glb: 'models/шляпабордовая.glb',
+                stems: ['7', 'hat', 'shlyapa', 'shapka', 'hat1', 'golovnoy']
+            },
+
+            {
+                id: 'local-8',
+                title: 'Сумка «Милан»',
+                category: 'bags',
+                description: 'Кожаная сумка',
+                fabrics: ['wool'],
+                styles: ['classic'],
+                colors: ['black'],
+                img: 'images/сумка_черная.PNG',
+                glb: 'models/modelсумка.glb',
+                stems: ['8', 'bag', 'bag', 'сумка', 'bag1', 'bag']
+            }
+        ];
+
+        const IMG_EXTS = ['jpg', 'png', 'jpeg', 'webp', 'JPG', 'PNG', 'JPEG', 'WEBP'];
+        const GLB_EXTS = ['glb', 'GLB'];
+
+        function buildCandidates(folder, primaryPath, stems, exts) {
+            const out = [];
+            const push = p => { if (p && out.indexOf(p) === -1) out.push(p); };
+            push(primaryPath);
+            const dot = primaryPath.lastIndexOf('.');
+            const primaryStem = dot > -1 ? primaryPath.slice(0, dot) : primaryPath;
+            exts.forEach(e => push(primaryStem + '.' + e));
+            (stems || []).forEach(s => exts.forEach(e => push(folder + '/' + s + '.' + e)));
+            return out;
+        }
+
+        /* Аккуратная заглушка, если файла картинки нет */
+        function placeholderImage(title, category) {
+            const silhouettes = {
+                costume: '<path d="M150 92 L182 108 L172 150 L188 300 L112 300 L128 150 L118 108 Z" fill="#D1D5DB"/><circle cx="150" cy="72" r="18" fill="#D1D5DB"/>',
+                shoes: '<path d="M96 250 L96 200 L140 200 L168 224 L206 232 L206 250 Z" fill="#D1D5DB"/><rect x="96" y="250" width="110" height="10" rx="4" fill="#9CA3AF"/>',
+                hat: '<ellipse cx="150" cy="212" rx="76" ry="18" fill="#D1D5DB"/><path d="M112 212 L118 140 Q150 126 182 140 L188 212 Z" fill="#D1D5DB"/>',
+                bags: '<rect x="108" y="160" width="84" height="80" rx="8" fill="#D1D5DB"/><path d="M126 160 q24 -40 48 0" stroke="#9CA3AF" stroke-width="7" fill="none"/>',
+                accessory: '<circle cx="150" cy="180" r="46" fill="none" stroke="#D1D5DB" stroke-width="12"/><circle cx="150" cy="126" r="12" fill="#D1D5DB"/>'
+            };
+            const shape = silhouettes[category] || silhouettes.costume;
+            const safe = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const svg =
+                '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="360" viewBox="0 0 300 360">' +
+                '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+                '<stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F1F3F6"/>' +
+                '</linearGradient></defs>' +
+                '<rect width="300" height="360" fill="url(#g)"/>' + shape +
+                '<text x="150" y="330" text-anchor="middle" font-family="Inter,sans-serif" font-size="13" fill="#9CA3AF">' + safe + '</text>' +
+                '<text x="150" y="348" text-anchor="middle" font-family="Inter,sans-serif" font-size="10" fill="#C3C8D0">превью не найдено</text>' +
+                '</svg>';
+            return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        }
+
+        /* ═════════ Supabase ═════════ */
+        const SUPABASE_URL = 'https://nrwseghjofosgsdqlcgj.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_KBTJO2dZE12jaD8ydewMrQ_nzgE20qT';
+        const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let catalogData = [];
+
+        const CATEGORY_LABELS = { costume:'Костюмы', shoes:'Обувь', hat:'Головные уборы', bag:'Сумки', jewelry:'Украшения', bags:'Сумки', accessory:'Украшения' };
+        const FABRIC_LABELS = { silk:'Шёлк', wool:'Шерсть', cotton:'Хлопок', leather:'Кожа', lace:'Кружево', velvet:'Бархат', denim:'Деним', metal:'Металл', fur:'Мех' };
+        const STYLE_LABELS = { classic:'Классика', modern:'Современно', retro:'Ретро', ethno:'Этно', casual:'Кэжуал', street:'Стритвир', boho:'Бохо', sport:'Спорт', minimalism:'Минимализм', experimental:'Experimental' };
+        const COLOR_HEX = { black:'#000000', white:'#FFFFFF', gray:'#6B7280', blue:'#1e3a8a', red:'#b91c1c', burgundy:'#7f1d3a', green:'#15803d', beige:'#d4c4b7', yellow:'#eab308', lightblue:'#7dd3fc', purple:'#7e22ce' };
+        const COLOR_LABELS = { black:'Чёрный', white:'Белый', gray:'Серый', blue:'Синий', red:'Красный', burgundy:'Бордовый', green:'Зелёный', beige:'Бежевый', yellow:'Жёлтый', lightblue:'Голубой', purple:'Фиолетовый' };
+
+        function escapeHtml(str) {
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+
+        /* Приведение записи БД к формату карточки */
+        function mapRow(row) {
+            return {
+                id: String(row.id),
+                title: row.title || 'Без названия',
+                category: row.category === 'bag' ? 'bags' : (row.category === 'jewelry' ? 'accessory' : row.category),
+                description: row.description || '',
+                fabrics: Array.isArray(row.fabrics) ? row.fabrics : [],
+                styles: Array.isArray(row.styles) ? row.styles : [],
+                colors: Array.isArray(row.colors) ? row.colors : [],
+                image: row.preview_url || placeholderImage(row.title || 'Модель', row.category),
+                modelUrl: row.model_url || '',
+                source: 'db'
+            };
+        }
+
+        /* Подготовка локальных карточек */
+        const LOCAL_ITEMS = LOCAL_MODELS.map(m => ({
+            id: m.id,
+            title: m.title,
+            category: m.category,
+            description: m.description,
+            fabrics: m.fabrics.slice(),
+            styles: m.styles.slice(),
+            colors: m.colors.slice(),
+            image: placeholderImage(m.title, m.category),
+            imageResolved: false,
+            modelUrl: '',
+            source: 'local',
+            imgCandidates: buildCandidates('images', m.img, m.stems, IMG_EXTS),
+            glbCandidates: buildCandidates('models', m.glb, m.stems, GLB_EXTS)
+        }));
+
+        function resolveLocalImage(item) {
+            return new Promise(resolve => {
+                let i = 0;
+                const next = () => {
+                    if (i >= item.imgCandidates.length) return resolve(null);
+                    const probe = new Image();
+                    probe.onload = () => resolve(item.imgCandidates[i]);
+                    probe.onerror = () => { i++; next(); };
+                    probe.src = item.imgCandidates[i];
+                };
+                next();
+            });
+        }
+
+        async function hydrateLocalImages() {
+            await Promise.all(LOCAL_ITEMS.map(async item => {
+                const found = await resolveLocalImage(item);
+                if (found) { item.image = found; item.imageResolved = true; }
+            }));
+            renderCatalog();
+            if (detailItem && detailItem.source === 'local') {
+                document.getElementById('detail-image').src = detailItem.image;
+            }
+        }
+
+        /* ═════════ Загрузка каталога: БД + локальные ═════════ */
+        async function loadCatalog() {
+            const grid = document.getElementById('catalog-grid');
+            grid.innerHTML = '<p class="col-span-2 text-center text-xs text-brand-muted py-6">Загрузка каталога...</p>';
+            let dbItems = [];
+            try {
+                const { data, error } = await sb.from('models').select('*').order('created_at', { ascending: false });
+                if (error) throw error;
+                dbItems = (data || []).map(mapRow);
+            } catch (err) {
+                console.warn('Каталог БД недоступен, показываем локальные модели:', err);
+                showToast('База недоступна — показаны локальные модели', false);
+            }
+            catalogData = dbItems.concat(LOCAL_ITEMS);
+            renderCatalog();
+            hydrateLocalImages();
+        }
+
+        let state = { category: 'costume', search: '', fabrics: [], styles: [], color: 'all' };
+        let pinnedCards = new Set(['1']);
+
+        const CATEGORY_HEIGHTS = { shoes: 0, hat: 0, accessory: 0, bags: 0 };
+
+        /* ═════════ Сцена ═════════ */
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        const defaultBgColor = new THREE.Color('#F8F9FA');
+        scene.background = defaultBgColor;
+
+        const camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.set(0, 1.8, 3.5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        container.appendChild(renderer.domElement);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdddddd, 4); scene.add(hemiLight);
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5); scene.add(ambientLight);
+        const lightFront = new THREE.DirectionalLight(0xffffff, 0.9); lightFront.position.set(0, 2, 5); scene.add(lightFront);
+        const lightBack = new THREE.DirectionalLight(0xffffff, 0.9); lightBack.position.set(0, 2, -5); scene.add(lightBack);
+        const lightLeft = new THREE.DirectionalLight(0xffffff, 0.9); lightLeft.position.set(-5, 2, 0); scene.add(lightLeft);
+        const lightRight = new THREE.DirectionalLight(0xffffff, 0.9); lightRight.position.set(5, 2, 0); scene.add(lightRight);
+
+        const allLights = [
+            { light: hemiLight, base: 4 }, { light: ambientLight, base: 0.5 },
+            { light: lightFront, base: 0.9 }, { light: lightBack, base: 0.9 },
+            { light: lightLeft, base: 0.9 }, { light: lightRight, base: 0.9 }
+        ];
+
+        const brightnessSlider = document.getElementById('brightness-slider');
+        const brightnessValue = document.getElementById('brightness-value');
+        brightnessSlider.addEventListener('input', function () {
+            const val = parseFloat(this.value);
+            allLights.forEach(({ light, base }) => { light.intensity = base * val; });
+            brightnessValue.textContent = val.toFixed(1);
+        });
+
+        /* Фон */
+        const bgDropdownBtn = document.getElementById('bg-dropdown-btn');
+        const bgDropdownMenu = document.getElementById('bg-dropdown-menu');
+        const textureLoader = new THREE.TextureLoader();
+        const newYearBgUrl = './images/ng.jpg';
+
+        bgDropdownBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            bgDropdownMenu.classList.toggle('show');
+        });
+        document.addEventListener('click', (e) => {
+            if (!bgDropdownBtn.contains(e.target) && !bgDropdownMenu.contains(e.target)) bgDropdownMenu.classList.remove('show');
+        });
+        document.querySelectorAll('#bg-dropdown-menu button').forEach(btn => {
+            btn.addEventListener('click', function () {
+                const bgType = this.getAttribute('data-bg');
+                if (bgType === 'default') {
+                    scene.background = defaultBgColor;
+                } else if (bgType === 'new-year') {
+                    textureLoader.load(newYearBgUrl, (texture) => {
+                        texture.colorSpace = THREE.SRGBColorSpace;
+                        scene.background = texture;
+                    }, undefined, () => showToast('Фон images/ng.jpg не найден', false));
+                }
+                bgDropdownMenu.classList.remove('show');
+            });
+        });
+
+        const mannequinGroup = new THREE.Group();
+        scene.add(mannequinGroup);
+
+        const MANNEQUIN_URL = './манекенитог5.glb';
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/');
+        const loader = new GLTFLoader();
+        loader.setDRACOLoader(dracoLoader);
+
+        loader.load(MANNEQUIN_URL, (gltf) => {
+            const mannequin = gltf.scene;
+            mannequin.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+            mannequinGroup.add(mannequin);
+        }, undefined, () => console.warn('Манекен не загружен:', MANNEQUIN_URL));
+
+        const groups = { costume: new THREE.Group(), shoes: new THREE.Group(), hat: new THREE.Group(), accessory: new THREE.Group() };
+        Object.values(groups).forEach(g => mannequinGroup.add(g));
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 1.2, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enablePan = true;
+        controls.screenSpacePanning = true;
+        controls.minPolarAngle = Math.PI / 4;
+        controls.maxPolarAngle = Math.PI / 2 + 0.1;
+
+        function updateLayerUI() {
+            ['costume', 'shoes', 'hat', 'accessory'].forEach(key => {
+                const layerEl = document.getElementById('layer-' + key);
+                if (!layerEl) return;
+                layerEl.classList.toggle('hidden-layer', groups[key].children.length === 0);
+            });
+        }
+
+        function placeModel(model, categoryKey) {
+            model.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+            model.position.y = categoryKey === 'costume' ? 0 : (CATEGORY_HEIGHTS[categoryKey] ?? 1.0);
+            const targetGroup = groups[categoryKey] || groups.accessory;
+            while (targetGroup.children.length > 0) targetGroup.remove(targetGroup.children[0]);
+            targetGroup.add(model);
+            updateLayerUI();
+        }
+
+        function loadClothingModel(file, categoryKey) {
+            const url = URL.createObjectURL(file);
+            loader.load(url, (gltf) => {
+                placeModel(gltf.scene, categoryKey);
+                URL.revokeObjectURL(url);
+                showToast('Модель надета на манекен');
+            }, undefined, () => {
+                URL.revokeObjectURL(url);
+                showToast('Не удалось загрузить .GLB файл', false);
+            });
+        }
+
+        document.getElementById('glb-upload').addEventListener('change', function (event) {
+            const file = event.target.files[0];
+            if (file && file.name.toLowerCase().endsWith('.glb')) {
+                loadClothingModel(file, state.category === 'bags' ? 'accessory' : state.category);
+            } else {
+                showToast('Выберите файл .GLB', false);
+            }
+            event.target.value = '';
+        });
+
+        ['costume', 'shoes', 'hat', 'accessory'].forEach(key => {
+            const layerEl = document.getElementById('layer-' + key);
+            if (!layerEl) return;
+            layerEl.addEventListener('click', function () {
+                const group = groups[key];
+                const eyeIcon = this.querySelector('i:last-child');
+                const isHidden = this.classList.contains('layer-hidden');
+                if (isHidden) {
+                    this.classList.remove('layer-hidden');
+                    group.visible = true;
+                    eyeIcon.setAttribute('data-lucide', 'eye');
+                } else {
+                    this.classList.add('layer-hidden');
+                    group.visible = false;
+                    eyeIcon.setAttribute('data-lucide', 'eye-off');
+                }
+                lucide.createIcons();
+            });
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        const viewAngles = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 };
+        let isAnimatingCamera = false;
+
+        function rotateCameraTo(angle) {
+            controls.enablePan = false;
+            controls.enableRotate = true;
+            document.body.classList.remove('space-pressed');
+            if (isAnimatingCamera) return;
+            isAnimatingCamera = true;
+            const startAngle = controls.getAzimuthalAngle();
+            let diff = angle - startAngle;
+            if (diff > Math.PI) diff -= Math.PI * 2;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            const duration = 600;
+            const startTime = performance.now();
+            const radius = Math.sqrt(camera.position.x ** 2 + camera.position.z ** 2);
+            function step(time) {
+                const elapsed = time - startTime;
+                let p = Math.min(elapsed / duration, 1);
+                p = p < 0.5 ? 4 * p ** 3 : 1 - Math.pow(-2 * p + 2, 3) / 2;
+                const a = startAngle + diff * p;
+                camera.position.x = radius * Math.sin(a);
+                camera.position.z = radius * Math.cos(a);
+                camera.lookAt(controls.target);
+                if (p < 1) requestAnimationFrame(step); else isAnimatingCamera = false;
+            }
+            requestAnimationFrame(step);
+        }
+
+        document.querySelectorAll('#view-buttons button').forEach(btn => {
+            btn.addEventListener('click', function () {
+                document.querySelectorAll('#view-buttons button').forEach(b => {
+                    b.classList.remove('bg-brand-bg', 'text-brand-dark', 'font-medium');
+                    b.classList.add('text-brand-muted');
+                });
+                this.classList.remove('text-brand-muted');
+                this.classList.add('bg-brand-bg', 'text-brand-dark', 'font-medium');
+                rotateCameraTo(viewAngles[this.getAttribute('data-view')]);
+            });
+        });
+
+        document.getElementById('reset-camera').addEventListener('click', () => {
+            rotateCameraTo(0);
+            document.querySelectorAll('#view-buttons button').forEach(b => {
+                b.classList.remove('bg-brand-bg', 'text-brand-dark', 'font-medium');
+                b.classList.add('text-brand-muted');
+            });
+            const front = document.querySelector('#view-buttons button[data-view="front"]');
+            front.classList.add('bg-brand-bg', 'text-brand-dark', 'font-medium');
+            front.classList.remove('text-brand-muted');
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
+                e.preventDefault();
+                document.body.classList.add('space-pressed');
+                controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+                document.body.classList.remove('space-pressed');
+                controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+            }
+        });
+
+        /* ═════════ Примерка (БД + локальные файлы) ═════════ */
+        function tryOnItem(item) {
+            const overlay = document.getElementById('loading-overlay');
+            const overlayText = document.getElementById('loading-text');
+            const categoryKey = item.category === 'bags' ? 'accessory' : item.category;
+
+            if (item.source === 'db') {
+                if (!item.modelUrl) { showToast('У модели нет ссылки на .GLB', false); return; }
+                overlayText.textContent = 'Загрузка 3D модели...';
+                overlay.style.display = 'flex';
+                loader.load(item.modelUrl, (gltf) => {
+                    placeModel(gltf.scene, categoryKey);
+                    overlay.style.display = 'none';
+                    showToast('«' + item.title + '» надето');
+                }, undefined, () => {
+                    overlay.style.display = 'none';
+                    showToast('Не удалось загрузить 3D модель', false);
+                });
+                return;
+            }
+
+            /* Локальный файл: пробуем найденный путь, затем остальные варианты */
+            const cands = item.glbResolved
+                ? [item.glbResolved].concat(item.glbCandidates.filter(p => p !== item.glbResolved))
+                : item.glbCandidates.slice();
+
+            overlayText.textContent = 'Загрузка локальной модели...';
+            overlay.style.display = 'flex';
+            let i = 0;
+            const attempt = () => {
+                if (i >= cands.length) {
+                    overlay.style.display = 'none';
+                    showToast('Файл не найден: ' + item.glbCandidates[0], false);
+                    return;
+                }
+                const path = cands[i];
+                loader.load(path, (gltf) => {
+                    item.glbResolved = path;
+                    placeModel(gltf.scene, categoryKey);
+                    overlay.style.display = 'none';
+                    showToast('«' + item.title + '» надето');
+                }, undefined, () => { i++; attempt(); });
+            };
+            attempt();
+        }
+
+        /* ═════════ Панель подробностей ═════════ */
+        const detailPanel = document.getElementById('model-detail');
+        let detailItem = null;
+
+        function openModelDetail(id) {
+            const item = catalogData.find(m => m.id === id);
+            if (!item) return;
+            detailItem = item;
+
+            document.getElementById('detail-title').textContent = item.title;
+            const img = document.getElementById('detail-image');
+            img.src = item.image;
+            img.alt = item.title;
+            document.getElementById('detail-category').textContent = CATEGORY_LABELS[item.category] || item.category;
+
+            const srcChip = document.getElementById('detail-source');
+            srcChip.classList.remove('hidden');
+            srcChip.textContent = item.source === 'local' ? 'Локальная модель' : 'Из базы данных';
+
+            document.getElementById('detail-description').textContent = item.description || 'Описание отсутствует.';
+
+            const fWrap = document.getElementById('detail-fabrics-wrap');
+            document.getElementById('detail-fabrics').innerHTML = item.fabrics.map(f => '<span class="detail-chip">' + escapeHtml(FABRIC_LABELS[f] || f) + '</span>').join('');
+            fWrap.style.display = item.fabrics.length ? '' : 'none';
+
+            const sWrap = document.getElementById('detail-styles-wrap');
+            document.getElementById('detail-styles').innerHTML = item.styles.map(s => '<span class="detail-chip">' + escapeHtml(STYLE_LABELS[s] || s) + '</span>').join('');
+            sWrap.style.display = item.styles.length ? '' : 'none';
+
+            const cWrap = document.getElementById('detail-colors-wrap');
+            document.getElementById('detail-colors').innerHTML = item.colors.map(c =>
+                '<span class="w-7 h-7 rounded-full border border-gray-300 inline-block" style="background:' + (COLOR_HEX[c] || '#ccc') + '" title="' + escapeHtml(COLOR_LABELS[c] || c) + '"></span>'
+            ).join('');
+            cWrap.style.display = item.colors.length ? '' : 'none';
+
+            detailPanel.classList.add('open');
+            lucide.createIcons();
+        }
+
+        function closeModelDetail() {
+            detailPanel.classList.remove('open');
+            detailItem = null;
+        }
+
+        document.getElementById('detail-back').addEventListener('click', closeModelDetail);
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModelDetail(); });
+        document.getElementById('detail-tryon').addEventListener('click', () => { if (detailItem) tryOnItem(detailItem); });
+
+        /* ═════════ Каталог ═════════ */
+        function renderCatalog() {
+            const grid = document.getElementById('catalog-grid');
+            const noResults = document.getElementById('no-results');
+
+            const filtered = catalogData.filter(item => {
+                if (item.category !== state.category) return false;
+                if (state.search && !item.title.toLowerCase().includes(state.search.toLowerCase())) return false;
+                if (state.fabrics.length > 0 && !state.fabrics.some(f => item.fabrics.includes(f))) return false;
+                if (state.styles.length > 0 && !state.styles.some(s => item.styles.includes(s))) return false;
+                if (state.color !== 'all' && !item.colors.includes(state.color)) return false;
+                return true;
+            });
+
+            filtered.sort((a, b) => (pinnedCards.has(b.id) ? 1 : 0) - (pinnedCards.has(a.id) ? 1 : 0));
+
+            document.getElementById('found-count').textContent = filtered.length;
+            document.getElementById('results-count').textContent = filtered.length;
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                noResults.classList.remove('hidden');
+                lucide.createIcons();
+                return;
+            }
+            noResults.classList.add('hidden');
+
+            grid.innerHTML = filtered.map((item, idx) => {
+                const isPinned = pinnedCards.has(item.id);
+                const pinClass = isPinned ? 'text-brand-dark fill-brand-dark' : 'text-brand-muted group-hover:text-brand-dark';
+                const safeTitle = escapeHtml(item.title);
+                const fitClass = item.source === 'local' && item.imageResolved ? 'object-cover w-full h-full' : 'h-[120%] object-contain';
+                return `
+                    <div class="bg-brand-bg rounded-xl p-2 relative group border border-transparent hover:border-brand-border transition-colors card-fade" style="animation-delay:${Math.min(idx * 45, 360)}ms">
+                        <div class="absolute top-3 right-3 z-10 cursor-pointer pin-btn" data-id="${item.id}">
+                            <i data-lucide="pin" class="w-4 h-4 ${pinClass} transition-colors"></i>
+                        </div>
+                        ${item.source === 'local' ? '<span class="absolute top-3 left-3 z-10 text-[9px] font-semibold uppercase tracking-wide bg-brand-card/90 border border-brand-border text-brand-muted px-1.5 py-0.5 rounded">local</span>' : ''}
+                        <div class="card-open cursor-pointer" data-id="${item.id}" title="Подробнее">
+                            <div class="aspect-square bg-white rounded-lg overflow-hidden mb-2 relative flex items-center justify-center">
+                                <img src="${item.image}" alt="${safeTitle}" loading="lazy" class="${fitClass} drop-shadow-md">
+                            </div>
+                            <h3 class="text-xs font-medium text-brand-text mb-2 truncate">${safeTitle}</h3>
+                        </div>
+                        <button class="try-on-btn w-full py-1.5 bg-brand-card border border-brand-border rounded-md text-xs font-medium hover:bg-gray-50 transition-colors" data-id="${item.id}">Примерить</button>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+
+            grid.querySelectorAll('.pin-btn').forEach(btn => {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    const id = this.getAttribute('data-id');
+                    if (pinnedCards.has(id)) pinnedCards.delete(id); else pinnedCards.add(id);
+                    renderCatalog();
+                });
+            });
+
+            grid.querySelectorAll('.card-open').forEach(el => {
+                el.addEventListener('click', function () { openModelDetail(this.getAttribute('data-id')); });
+            });
+
+            grid.querySelectorAll('.try-on-btn').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const item = catalogData.find(m => m.id === this.getAttribute('data-id'));
+                    if (item) tryOnItem(item);
+                });
+            });
+        }
+
+        document.querySelectorAll('#category-tabs button').forEach(btn => {
+            btn.addEventListener('click', function () {
+                document.querySelectorAll('#category-tabs button').forEach(b => {
+                    b.classList.remove('active-tab');
+                    b.classList.add('text-brand-muted');
+                });
+                this.classList.remove('text-brand-muted');
+                this.classList.add('active-tab');
+                state.category = this.getAttribute('data-category');
+                closeModelDetail();
+                renderCatalog();
+            });
+        });
+
+        document.getElementById('search-input').addEventListener('input', function () {
+            state.search = this.value;
+            renderCatalog();
+        });
+
+        document.querySelectorAll('input[name="fabric"]').forEach(cb => {
+            cb.addEventListener('change', () => {
+                state.fabrics = Array.from(document.querySelectorAll('input[name="fabric"]:checked')).map(c => c.value);
+                renderCatalog();
+            });
+        });
+
+        document.querySelectorAll('input[name="style"]').forEach(cb => {
+            cb.addEventListener('change', () => {
+                state.styles = Array.from(document.querySelectorAll('input[name="style"]:checked')).map(c => c.value);
+                renderCatalog();
+            });
+        });
+
+        document.querySelectorAll('#color-filters button').forEach(btn => {
+            btn.addEventListener('click', function () {
+                document.querySelectorAll('#color-filters button').forEach(b => b.classList.remove('color-swatch', 'active'));
+                const c = this.getAttribute('data-color');
+                if (c === 'all') {
+                    state.color = 'all';
+                } else {
+                    state.color = c;
+                    this.classList.add('color-swatch', 'active');
+                }
+                renderCatalog();
+            });
+        });
+
+        document.getElementById('reset-filters').addEventListener('click', () => {
+            state.fabrics = [];
+            state.styles = [];
+            state.color = 'all';
+            state.search = '';
+            document.getElementById('search-input').value = '';
+            document.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+            document.querySelectorAll('#color-filters button').forEach(b => b.classList.remove('color-swatch', 'active'));
+            renderCatalog();
+        });
+
+        document.getElementById('prev-model').addEventListener('click', () => {
+            document.getElementById('catalog-grid').parentElement.scrollBy({ top: -200, behavior: 'smooth' });
+        });
+        document.getElementById('next-model').addEventListener('click', () => {
+            document.getElementById('catalog-grid').parentElement.scrollBy({ top: 200, behavior: 'smooth' });
+        });
+
+        function toggleAccordion(id) {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle('hidden');
+        }
+        window.toggleAccordion = toggleAccordion;
+
+        /* ═════════ КОЛЛЕКЦИИ / ОБРАЗЫ / РЕДАКТИРОВАНИЕ ═════════ */
+        const VF_COLLECTIONS_KEY = 'vf_collections';
+        const VF_EDIT_KEY = 'vf_edit_look';
+
+        function getCollections() {
+            try { return JSON.parse(localStorage.getItem(VF_COLLECTIONS_KEY)) || []; } catch (e) { return []; }
+        }
+        function saveCollections(list) { localStorage.setItem(VF_COLLECTIONS_KEY, JSON.stringify(list)); }
+        function createCollection(name) {
+            const list = getCollections();
+            const col = { id: 'col_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: name.trim(), createdAt: Date.now() };
+            list.push(col); saveCollections(list); return col;
+        }
+
+        function openLooksDB() {
+            return new Promise((resolve, reject) => {
+                const req = indexedDB.open('virtualfit', 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains('looks')) {
+                        const store = db.createObjectStore('looks', { keyPath: 'id' });
+                        store.createIndex('collectionId', 'collectionId', { unique: false });
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+        async function putLook(look) {
+            const db = await openLooksDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('looks', 'readwrite');
+                tx.objectStore('looks').put(look);
+                tx.oncomplete = () => { db.close(); resolve(); };
+                tx.onerror = () => { db.close(); reject(tx.error); };
+            });
+        }
+        async function getLook(id) {
+            const db = await openLooksDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('looks', 'readonly');
+                const req = tx.objectStore('looks').get(id);
+                req.onsuccess = () => { db.close(); resolve(req.result || null); };
+                req.onerror = () => { db.close(); reject(req.error); };
+            });
+        }
+
+        let toastTimer = null;
+        function showToast(msg, ok = true) {
+            const t = document.getElementById('toast');
+            t.innerHTML = '<i data-lucide="' + (ok ? 'check-circle-2' : 'alert-circle') + '" class="w-4 h-4"></i>' + escapeHtml(msg);
+            lucide.createIcons();
+            t.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => t.classList.add('opacity-0'), 2800);
+        }
+
+        const gltfExporter = new GLTFExporter();
+        function exportLookToGLB() {
+            return new Promise((resolve, reject) => {
+                gltfExporter.parse(mannequinGroup, (result) => {
+                    resolve(new Blob([result], { type: 'model/gltf-binary' }));
+                }, (err) => reject(err), { binary: true });
+            });
+        }
+        function hasAnythingOn() { return Object.values(groups).some(g => g.children.length > 0); }
+
+        function makePreviewDataURL() {
+            renderer.render(scene, camera);
+            const src = renderer.domElement;
+            const w = 320, h = Math.round(src.height / src.width * w);
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(src, 0, 0, w, h);
+            return c.toDataURL('image/jpeg', 0.78);
+        }
+
+        let editingLook = null;
+
+        async function enterEditModeIfNeeded() {
+            const editId = localStorage.getItem(VF_EDIT_KEY);
+            if (!editId) return;
+            localStorage.removeItem(VF_EDIT_KEY);
+            let look = null;
+            try { look = await getLook(editId); } catch (e) { console.warn(e); }
+            if (!look) { showToast('Образ для редактирования не найден', false); return; }
+
+            editingLook = { id: look.id, collectionId: look.collectionId, title: look.title, createdAt: look.createdAt };
+            const overlay = document.getElementById('loading-overlay');
+            document.getElementById('loading-text').textContent = 'Загрузка образа для редактирования...';
+            overlay.style.display = 'flex';
+            try {
+                const url = URL.createObjectURL(look.blob);
+                const gltf = await new Promise((res, rej) => loader.load(url, res, undefined, rej));
+                URL.revokeObjectURL(url);
+                while (mannequinGroup.children.length > 0) mannequinGroup.remove(mannequinGroup.children[0]);
+                Object.values(groups).forEach(g => { while (g.children.length) g.remove(g.children[0]); mannequinGroup.add(g); });
+                gltf.scene.traverse(ch => { if (ch.isMesh) { ch.castShadow = true; ch.receiveShadow = true; } });
+                mannequinGroup.add(gltf.scene);
+
+                document.getElementById('edit-banner-name').textContent = look.title;
+                const banner = document.getElementById('edit-banner');
+                banner.classList.remove('hidden'); banner.classList.add('flex');
+                document.getElementById('save-look-label').textContent = 'Сохранить изменения';
+                document.getElementById('save-menu-title').textContent = 'Сохранить отредактированный образ';
+                const sb2 = document.getElementById('save-look-btn');
+                sb2.classList.remove('bg-brand-dark', 'hover:bg-gray-800');
+                sb2.classList.add('bg-amber-500', 'hover:bg-amber-600', 'text-amber-950');
+                showToast('Редактируем образ «' + look.title + '»');
+            } catch (e) {
+                console.error(e);
+                showToast('Не удалось загрузить образ', false);
+                editingLook = null;
+            } finally {
+                overlay.style.display = 'none';
+            }
+        }
+
+        document.getElementById('edit-cancel-btn').addEventListener('click', () => { window.location.href = 'collection.html'; });
+
+        const saveBtn = document.getElementById('save-look-btn');
+        const saveMenu = document.getElementById('save-menu');
+        const saveList = document.getElementById('save-collections-list');
+        const lookNameInput = document.getElementById('look-name-input');
+        const lookNameError = document.getElementById('look-name-error');
+        const newColBtn = document.getElementById('new-collection-btn');
+        const newColForm = document.getElementById('new-collection-form');
+        const newColInput = document.getElementById('new-collection-name');
+
+        function renderSaveMenu() {
+            const cols = getCollections();
+            if (cols.length === 0) {
+                saveList.innerHTML = '<p class="px-4 py-2 text-xs text-brand-muted">Пока нет коллекций — создайте первую ↓</p>';
+            } else {
+                saveList.innerHTML = cols.map(c => {
+                    const isCurrent = editingLook && c.id === editingLook.collectionId;
+                    return '<button class="save-to-col w-full flex items-center gap-2 px-4 py-2 hover:bg-brand-bg text-brand-text text-left transition-colors text-xs" data-id="' + c.id + '">' +
+                        '<i data-lucide="folder" class="w-4 h-4 ' + (isCurrent ? 'text-amber-600' : 'text-brand-muted') + ' shrink-0"></i><span class="truncate">' + escapeHtml(c.name) + '</span>' +
+                        (isCurrent ? '<span class="ml-auto text-[9px] text-amber-600 font-semibold uppercase">текущая</span>' : '') + '</button>';
+                }).join('');
+            }
+            lucide.createIcons();
+            saveList.querySelectorAll('.save-to-col').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const col = getCollections().find(c => c.id === btn.getAttribute('data-id'));
+                    if (col) saveLookTo(col);
+                });
+            });
+        }
+
+        function validateLookName() {
+            const name = lookNameInput.value.trim();
+            if (!name) {
+                lookNameError.classList.remove('hidden');
+                lookNameInput.classList.add('border-red-400');
+                lookNameInput.focus();
+                return null;
+            }
+            lookNameError.classList.add('hidden');
+            lookNameInput.classList.remove('border-red-400');
+            return name;
+        }
+        lookNameInput.addEventListener('input', () => {
+            if (lookNameInput.value.trim()) { lookNameError.classList.add('hidden'); lookNameInput.classList.remove('border-red-400'); }
+        });
+
+        let saving = false;
+        async function saveLookTo(col) {
+            if (saving) return;
+            const name = validateLookName();
+            if (!name) return;
+            if (!hasAnythingOn() && !editingLook) { showToast('Сначала наденьте что-нибудь на манекен', false); closeSaveMenu(); return; }
+            saving = true;
+            closeSaveMenu();
+            showToast(editingLook ? 'Сохраняем изменения...' : 'Сохраняем образ...');
+            try {
+                const blob = await exportLookToGLB();
+                const preview = makePreviewDataURL();
+                if (editingLook) {
+                    await putLook({ id: editingLook.id, collectionId: col.id, title: name, blob, preview, createdAt: editingLook.createdAt, updatedAt: Date.now() });
+                    showToast('Образ «' + name + '» обновлён ✓');
+                    setTimeout(() => { window.location.href = 'collection.html'; }, 900);
+                } else {
+                    await putLook({
+                        id: 'look_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                        collectionId: col.id, title: name, blob, preview, createdAt: Date.now()
+                    });
+                    showToast('Образ «' + name + '» сохранён в «' + col.name + '» ✓');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Не удалось сохранить образ', false);
+            } finally {
+                saving = false;
+            }
+        }
+
+        function openSaveMenu() {
+            renderSaveMenu();
+            newColForm.classList.add('hidden'); newColForm.classList.remove('flex');
+            newColBtn.classList.remove('hidden');
+            newColInput.value = '';
+            lookNameInput.value = editingLook ? editingLook.title : '';
+            lookNameError.classList.add('hidden');
+            saveMenu.classList.remove('hidden');
+            lookNameInput.focus();
+        }
+        function closeSaveMenu() { saveMenu.classList.add('hidden'); }
+
+        saveBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            saveMenu.classList.contains('hidden') ? openSaveMenu() : closeSaveMenu();
+        });
+        document.addEventListener('click', (e) => {
+            if (!saveMenu.contains(e.target) && !saveBtn.contains(e.target)) closeSaveMenu();
+        });
+
+        newColBtn.addEventListener('click', () => {
+            newColBtn.classList.add('hidden');
+            newColForm.classList.remove('hidden'); newColForm.classList.add('flex');
+            newColInput.focus();
+        });
+        async function createAndSave() {
+            const name = validateLookName();
+            if (!name) return;
+            const colName = newColInput.value.trim();
+            if (!colName) { newColInput.focus(); return; }
+            const col = createCollection(colName);
+            await saveLookTo(col);
+        }
+        document.getElementById('new-collection-ok').addEventListener('click', createAndSave);
+        newColInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') createAndSave(); });
+
+        /* ═════════ Старт ═════════ */
+        lucide.createIcons();
+        renderCatalog();
+        updateLayerUI();
+        loadCatalog();
+        enterEditModeIfNeeded();
+    </script>
+</body>
+</html>

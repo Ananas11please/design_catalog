@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VirtualFit — Коллекции</title>
+<link rel="icon" href="data:,">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script>
+tailwind.config = {
+  theme: { extend: {
+    fontFamily: { sans: ['Inter','system-ui','sans-serif'] },
+    colors: { brand: { bg:'#F8F9FA', card:'#FFFFFF', border:'#E5E7EB', text:'#111827', muted:'#6B7280', dark:'#1F2937', black:'#000000' } }
+  } }
+}
+</script>
+<style>
+  :root{
+    --bg:#F8F9FA; --card:#FFFFFF; --line:#E5E7EB; --text:#111827; --mute:#6B7280; --dark:#1F2937;
+    --ok:#16A34A; --warn:#D97706; --bad:#DC2626; --info:#2563EB;
+  }
+  *{ -webkit-tap-highlight-color:transparent; }
+  html,body{ height:100%; }
+  body{ background:var(--bg); color:var(--text); overscroll-behavior:none; }
+
+  .scroll-area{ scrollbar-width:thin; scrollbar-color:#C7CCD4 #F1F3F5; }
+  .scroll-area::-webkit-scrollbar{ width:10px; height:10px; }
+  .scroll-area::-webkit-scrollbar-track{ background:#F1F3F5; border-radius:99px; }
+  .scroll-area::-webkit-scrollbar-thumb{ background:linear-gradient(180deg,#4B5563,#1F2937); border-radius:99px; border:3px solid var(--card); background-clip:padding-box; }
+  .scroll-area::-webkit-scrollbar-thumb:hover{ background:linear-gradient(180deg,#F59E0B,#B45309); background-clip:padding-box; }
+
+  #canvas-container{ position:absolute; inset:0; z-index:1; cursor:grab; touch-action:none;
+    background:linear-gradient(180deg,#FDFDFE 0%,#ECEEF1 100%); transition:background .4s ease; }
+  #canvas-container:active{ cursor:grabbing; }
+  .ui-overlay{ z-index:10; pointer-events:none; }
+  .ui-overlay > *{ pointer-events:auto; }
+
+  #loading-overlay{ position:absolute; inset:0; background:rgba(248,249,250,.9); display:none;
+    align-items:center; justify-content:center; z-index:50; backdrop-filter:blur(2px); }
+
+  .sl{ -webkit-appearance:none; appearance:none; width:100%; height:18px; background:transparent; cursor:pointer; }
+  .sl::-webkit-slider-runnable-track{ height:4px; border-radius:99px;
+    background:linear-gradient(90deg,#1F2937 0%,#4B5563 var(--p,50%),#E5E7EB var(--p,50%),#E5E7EB 100%); }
+  .sl::-webkit-slider-thumb{ -webkit-appearance:none; width:14px; height:14px; margin-top:-5px; border-radius:50%;
+    background:#1F2937; border:2px solid #fff; box-shadow:0 1px 3px rgba(0,0,0,.28); transition:box-shadow .15s,transform .15s; }
+  .sl:hover::-webkit-slider-thumb{ box-shadow:0 0 0 4px rgba(217,119,6,.22),0 1px 3px rgba(0,0,0,.3); }
+  .sl:active::-webkit-slider-thumb{ transform:scale(1.12); }
+  .sl::-moz-range-track{ height:4px; border-radius:99px; background:#E5E7EB; }
+  .sl::-moz-range-progress{ height:4px; border-radius:99px; background:#1F2937; }
+  .sl::-moz-range-thumb{ width:13px; height:13px; border-radius:50%; background:#1F2937; border:2px solid #fff; }
+
+  .sw{ width:34px; height:19px; border-radius:99px; background:#E5E7EB; position:relative; transition:.2s; flex:none; }
+  .sw::after{ content:''; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:.2s; }
+  .sw.on{ background:#1F2937; } .sw.on::after{ transform:translateX(15px); }
+
+  .seg{ position:relative; background:#F3F4F6; border:1px solid var(--line); border-radius:12px; padding:4px; }
+  .seg-ind{ position:absolute; top:4px; bottom:4px; left:4px; width:calc(50% - 4px); border-radius:9px; background:var(--dark);
+    transition:transform .3s cubic-bezier(.2,.85,.25,1); }
+  .seg[data-mode="cards"] .seg-ind{ transform:translateX(100%); }
+  .seg button{ position:relative; z-index:1; color:var(--mute); transition:color .22s; }
+  .seg button.on{ color:#fff; }
+
+  .fld{ background:var(--bg); border:1px solid var(--line); border-radius:9px; color:var(--text); transition:.15s; }
+  .fld:focus{ outline:none; border-color:var(--dark); box-shadow:0 0 0 3px rgba(31,41,55,.1); }
+
+  .col-card{ border:1px solid var(--line); border-radius:12px; background:var(--card); transition:.18s; }
+  .col-card:hover{ border-color:#D1D5DB; }
+  .col-card.active{ border-color:var(--dark); background:var(--bg); box-shadow:0 6px 16px -12px rgba(31,41,55,.9); }
+  .look-row{ border:1px solid transparent; transition:.14s; }
+  .look-row:hover{ background:var(--card); border-color:var(--line); }
+  .look-row.dragging{ opacity:.4; }
+  .look-row.over{ border-color:var(--warn); background:#FFFBEB; }
+
+  .gcard{ background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden;
+    transition:transform .28s cubic-bezier(.2,.85,.25,1), box-shadow .28s, border-color .28s; }
+  .gcard:hover{ transform:translateY(-6px); border-color:#D1D5DB; box-shadow:0 22px 40px -26px rgba(17,24,39,.55); }
+  .gcard img{ transition:transform .45s cubic-bezier(.2,.85,.25,1); }
+  .gcard:hover img{ transform:scale(1.05); }
+
+  .rise{ opacity:0; transform:translateY(10px); animation:rise .5s cubic-bezier(.2,.8,.25,1) forwards; }
+  @keyframes rise{ to{opacity:1;transform:none} }
+  .spin{ animation:sp 1s linear infinite; } @keyframes sp{ to{transform:rotate(360deg)} }
+  .recdot{ animation:bl 1s steps(2,end) infinite; } @keyframes bl{ 50%{opacity:.25} }
+  .toastin{ animation:ti .28s cubic-bezier(.2,.85,.25,1); }
+  @keyframes ti{ from{opacity:0;transform:translate(-50%,-10px)} to{opacity:1;transform:translate(-50%,0)} }
+
+  .drawer{ transition:transform .3s cubic-bezier(.2,.85,.25,1); }
+  @media (max-width:1023px){
+    #panel-collections{ position:fixed; top:56px; bottom:0; left:0; z-index:45; width:288px; transform:translateX(-102%); box-shadow:20px 0 50px -30px rgba(0,0,0,.5); }
+    #panel-collections.open{ transform:none; }
+    #ctrl-panel{ position:fixed; top:56px; bottom:0; right:0; z-index:45; width:270px; transform:translateX(102%); box-shadow:-20px 0 50px -30px rgba(0,0,0,.5); }
+    #ctrl-panel.open{ transform:none; }
+  }
+</style>
+</head>
+<body class="font-sans h-screen flex flex-col overflow-hidden text-sm antialiased">
+
+<!-- НАВБАР -->
+<header class="h-14 flex items-center justify-between px-3 sm:px-6 border-b border-brand-border bg-brand-card shrink-0 z-50 relative">
+  <div class="flex items-center gap-2 sm:gap-4 min-w-0">
+    <a href="index.html" class="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg border border-brand-border text-brand-text font-medium hover:bg-brand-bg transition-colors shrink-0">
+      <i data-lucide="arrow-left" class="w-4 h-4"></i><span class="hidden sm:inline">На главную</span>
+    </a>
+    <div class="flex items-center gap-2 min-w-0">
+      <i data-lucide="layers" class="w-5 h-5 text-brand-dark shrink-0"></i>
+      <span class="font-semibold text-lg tracking-tight truncate">VirtualFit</span>
+      <span class="hidden lg:inline text-[10px] uppercase tracking-[.2em] text-brand-muted border-l border-brand-border pl-3 ml-1">Коллекции</span>
+    </div>
+  </div>
+  <div class="flex items-center gap-2">
+    <button id="tgl-left" class="lg:hidden w-9 h-9 rounded-lg border border-brand-border grid place-items-center hover:bg-brand-bg"><i data-lucide="folder" class="w-4 h-4 text-brand-dark"></i></button>
+    <button id="tgl-right" class="lg:hidden w-9 h-9 rounded-lg border border-brand-border grid place-items-center hover:bg-brand-bg"><i data-lucide="sliders-horizontal" class="w-4 h-4 text-brand-dark"></i></button>
+    <div class="hidden sm:flex items-center gap-3 relative group cursor-pointer pl-2">
+      <span class="text-brand-muted font-medium text-xs">студент-дизайнер</span>
+      <div class="w-8 h-8 rounded-full bg-gray-200 overflow-hidden border border-brand-border"><img src="https://i.pravatar.cc/100?img=11" alt="" class="w-full h-full object-cover"></div>
+      <i data-lucide="chevron-down" class="w-4 h-4 text-brand-muted"></i>
+      <div class="absolute top-full right-0 mt-2 w-48 bg-brand-card border border-brand-border rounded-xl shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 py-1">
+        <a href="index.html" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg"><i data-lucide="user" class="w-4 h-4"></i> Мои образы</a>
+        <a href="collection.html" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg"><i data-lucide="folder" class="w-4 h-4"></i> Коллекции</a>
+        <div class="h-px bg-brand-border my-1"></div>
+        <a href="vhod.html" class="flex items-center gap-2 px-4 py-2 hover:bg-brand-bg"><i data-lucide="log-out" class="w-4 h-4"></i> Выйти</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div id="fatal" class="hidden shrink-0 bg-red-50 border-b border-red-200 text-red-700 text-xs px-4 py-2 flex items-center gap-2">
+  <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i><span id="fatal-text"></span>
+</div>
+<div id="storage-warn" class="hidden shrink-0 bg-amber-50 border-b border-amber-200 text-amber-800 text-xs px-4 py-2 flex items-center gap-2">
+  <i data-lucide="hard-drive" class="w-4 h-4 shrink-0"></i>
+  <span>Хранилище браузера недоступно (открыто как <b>file://</b>). Образы живут только до перезагрузки. Запустите <b>python -m http.server</b> и откройте <b>http://localhost:8000/collection.html</b>.</span>
+</div>
+
+<main class="flex-1 flex overflow-hidden relative">
+  <div id="scrim" class="hidden lg:hidden fixed inset-0 top-14 bg-brand-text/30 backdrop-blur-[2px] z-40"></div>
+
+  <!-- КОЛЛЕКЦИИ -->
+  <aside id="panel-collections" class="drawer w-[280px] bg-brand-card border-r border-brand-border flex flex-col shrink-0 z-30">
+    <div class="p-4 border-b border-brand-border space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-base">Коллекции</h2>
+        <span id="col-count" class="bg-brand-bg text-brand-muted text-xs font-medium px-2 py-1 rounded-md">0</span>
+      </div>
+
+      <button id="create-col-btn" class="w-full flex items-center justify-center gap-2 py-2 bg-brand-dark text-white rounded-lg font-medium text-xs hover:bg-gray-800 transition-colors">
+        <i data-lucide="plus-circle" class="w-4 h-4"></i> Создать коллекцию
+      </button>
+
+      <div id="create-col-form" class="hidden">
+        <div class="flex items-center gap-1.5">
+          <input id="create-col-name" type="text" maxlength="60" placeholder="Название коллекции" class="fld flex-1 min-w-0 px-2.5 py-1.5 text-xs">
+          <button id="create-col-ok" class="w-8 h-8 shrink-0 rounded-lg bg-brand-dark text-white grid place-items-center hover:bg-gray-800" title="Создать"><i data-lucide="check" class="w-4 h-4"></i></button>
+          <button id="create-col-cancel" class="w-8 h-8 shrink-0 rounded-lg border border-brand-border grid place-items-center hover:bg-brand-bg" title="Отмена"><i data-lucide="x" class="w-4 h-4 text-brand-muted"></i></button>
+        </div>
+        <p id="create-col-err" class="hidden text-[10px] text-red-600 mt-1">Введите название</p>
+      </div>
+
+      <div class="relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-brand-muted"></i>
+        <input id="search" type="text" placeholder="Поиск коллекции или образа" class="fld w-full pl-8 pr-3 py-2 text-xs">
+      </div>
+      <div class="flex gap-2">
+        <select id="sort" class="fld flex-1 px-2 py-1.5 text-[11px]">
+          <option value="order">Порядок: свой</option>
+          <option value="new">Сначала новые</option>
+          <option value="old">Сначала старые</option>
+          <option value="title">По названию</option>
+        </select>
+        <button id="refresh-btn" class="w-9 rounded-lg border border-brand-border grid place-items-center hover:bg-brand-bg shrink-0" title="Обновить из хранилища"><i data-lucide="refresh-cw" class="w-4 h-4 text-brand-dark"></i></button>
+      </div>
+    </div>
+
+    <div id="collections-list" class="scroll-area flex-1 overflow-y-auto p-3 space-y-2"></div>
+
+    <div class="p-3 border-t border-brand-border space-y-2">
+      <label class="w-full flex items-center justify-center gap-2 py-2 border border-brand-border rounded-lg text-[11px] font-medium hover:bg-brand-bg cursor-pointer transition-colors">
+        <i data-lucide="plus" class="w-3.5 h-3.5 text-brand-dark"></i> Добавить .GLB образ
+        <input type="file" id="look-file" accept=".glb" class="hidden">
+      </label>
+      <a href="index.html" class="w-full flex items-center justify-center gap-2 py-2 bg-brand-dark text-white rounded-lg text-[11px] font-medium hover:bg-gray-800 transition-colors">
+        <i data-lucide="wand-2" class="w-3.5 h-3.5"></i> Собрать образ в примерочной
+      </a>
+    </div>
+  </aside>
+
+  <!-- СЦЕНА -->
+  <section id="stage" class="flex-1 relative overflow-hidden min-w-0">
+    <div id="canvas-container"></div>
+
+    <div id="loading-overlay">
+      <div class="text-center">
+        <i data-lucide="loader-2" class="w-8 h-8 spin mx-auto mb-3 text-brand-dark"></i>
+        <p id="loading-text" class="font-medium">Загрузка…</p>
+        <p id="loading-sub" class="text-[11px] text-brand-muted mt-1"></p>
+      </div>
+    </div>
+
+    <div class="ui-overlay absolute inset-0">
+      <!-- лево верх -->
+      <div class="absolute top-4 left-4 flex flex-col gap-2 max-w-[260px]">
+        <div class="seg flex text-[12px] font-semibold w-[224px]" id="mode-seg" data-mode="carousel">
+          <span class="seg-ind"></span>
+          <button data-mode="carousel" class="on flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[9px]"><i data-lucide="rotate-3d" class="w-3.5 h-3.5"></i> Карусель</button>
+          <button data-mode="cards" class="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-[9px]"><i data-lucide="layout-grid" class="w-3.5 h-3.5"></i> Карточки</button>
+        </div>
+        <div class="bg-brand-card/95 backdrop-blur rounded-xl shadow-sm border border-brand-border px-3 py-2 flex items-center gap-2">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5 text-brand-dark shrink-0"></i>
+          <span id="active-col-name" class="font-semibold text-xs truncate">Выберите коллекцию</span>
+          <span id="active-col-count" class="text-[10px] text-brand-muted shrink-0">0</span>
+        </div>
+      </div>
+
+      <!-- право верх: живые настройки -->
+      <div id="ctrl-panel" class="drawer absolute top-4 right-4 w-[252px] bg-brand-card border border-brand-border rounded-xl shadow-sm flex flex-col max-h-[calc(100%-2rem)]">
+        <div class="px-3 py-2.5 border-b border-brand-border flex items-center justify-between shrink-0">
+          <span class="font-medium text-xs">Настройки сцены</span>
+          <button id="playpause-btn" title="Пауза / вращение" class="w-7 h-7 rounded-lg border border-brand-border grid place-items-center hover:bg-brand-bg"><i data-lucide="pause" class="w-3.5 h-3.5 text-brand-dark"></i></button>
+        </div>
+        <div class="scroll-area overflow-y-auto px-3 py-3 space-y-3">
+          <div data-r="speed"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Скорость</span><b data-o class="tabular-nums">10°/с</b></div><input class="sl" type="range" min="0" max="30" step="1" value="10"></div>
+          <div data-r="diameter"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Диаметр круга</span><b data-o class="tabular-nums">4.8 м</b></div><input class="sl" type="range" min="2" max="9" step="0.2" value="4.8"></div>
+          <div data-r="scale"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Размер моделей</span><b data-o class="tabular-nums">100%</b></div><input class="sl" type="range" min="50" max="300" step="5" value="100"></div>
+          <div data-r="brightness"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Яркость</span><b data-o class="tabular-nums">1.0</b></div><input class="sl" type="range" min="0" max="3" step="0.1" value="1"></div>
+          <div class="h-px bg-brand-border"></div>
+          <div data-r="lift"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Подъём камеры</span><b data-o class="tabular-nums">20%</b></div><input class="sl" type="range" min="0" max="60" step="1" value="20"></div>
+          <div data-r="distance"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Дистанция</span><b data-o class="tabular-nums">8.6</b></div><input class="sl" type="range" min="4" max="16" step="0.1" value="8.6"></div>
+          <div data-r="azimuth"><div class="flex justify-between text-[11px] mb-0.5"><span class="text-brand-muted">Обворот камеры</span><b data-o class="tabular-nums">0°</b></div><input class="sl" type="range" min="-180" max="180" step="1" value="0"></div>
+          <div class="h-px bg-brand-border"></div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-brand-muted">Фон сцены</span>
+            <select id="bg-select" class="fld px-2 py-1 text-[11px] w-[112px]">
+              <option value="studio">Студия</option>
+              <option value="warm">Тёплый</option>
+              <option value="cool">Холодный</option>
+              <option value="graphite">Графит</option>
+            </select>
+          </div>
+          <button class="tgl w-full flex items-center justify-between text-[11px]" data-t="shadows"><span class="text-brand-muted">Тени под моделями</span><span class="sw on"></span></button>
+          <button class="tgl w-full flex items-center justify-between text-[11px]" data-t="grid"><span class="text-brand-muted">Сетка студии</span><span class="sw"></span></button>
+        </div>
+        <div class="p-2.5 border-t border-brand-border flex gap-2 shrink-0">
+          <button id="reset-btn" class="flex-1 py-2 rounded-lg border border-brand-border text-[11px] font-semibold hover:bg-brand-bg flex items-center justify-center gap-1.5"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Сброс</button>
+          <button id="rand-btn" class="flex-1 py-2 rounded-lg bg-brand-dark text-white text-[11px] font-semibold hover:bg-gray-800 flex items-center justify-center gap-1.5"><i data-lucide="shuffle" class="w-3.5 h-3.5"></i> Случайно</button>
+        </div>
+      </div>
+
+      <!-- низ -->
+      <div class="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+        <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 bg-brand-dark text-white px-4 py-2.5 rounded-xl font-medium shadow-md hover:bg-gray-800 transition-colors cursor-pointer whitespace-nowrap text-xs">
+            <i data-lucide="upload" class="w-4 h-4"></i> Загрузить .GLB
+            <input type="file" id="glb-upload" accept=".glb" class="hidden">
+          </label>
+          <button id="export-btn" class="flex items-center gap-2 bg-black text-white px-4 py-2.5 rounded-xl font-medium shadow-md hover:bg-gray-900 transition-colors whitespace-nowrap text-xs">
+            <i data-lucide="video" class="w-4 h-4" id="export-icon"></i><span id="export-label">Экспорт видео (.mp4)</span>
+          </button>
+        </div>
+        <span class="text-[11px] text-brand-muted text-center px-3">тяните — вращение · колесо — зум · вертикально — подъём камеры</span>
+      </div>
+
+      <div id="rec-badge" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-brand-card border border-brand-border rounded-xl px-4 py-2.5 shadow-xl w-[240px] z-20">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="recdot w-2.5 h-2.5 rounded-full bg-red-600"></span>
+          <span class="text-xs font-semibold flex-1">Запись</span>
+          <span id="rec-time" class="text-[10px] text-brand-muted tabular-nums">0.0s</span>
+          <button id="rec-cancel" class="text-brand-muted hover:text-red-600"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+        </div>
+        <div class="h-1 rounded-full bg-brand-border overflow-hidden"><div id="rec-bar" class="h-full w-0 bg-brand-dark"></div></div>
+      </div>
+
+      <div id="toast" class="absolute top-4 left-1/2 -translate-x-1/2 bg-brand-dark text-white text-xs font-medium px-4 py-2 rounded-lg shadow-lg opacity-0 transition-opacity duration-300 pointer-events-none z-[60] max-w-[90%] text-center"></div>
+    </div>
+
+    <!-- КАРТОЧКИ -->
+    <div id="cards-view" class="hidden absolute inset-0 z-[5] bg-brand-bg overflow-y-auto scroll-area">
+      <div class="min-h-full flex flex-col items-center justify-center py-10 px-4">
+        <h2 id="cards-title" class="text-xl font-semibold mb-1 text-center">Коллекция</h2>
+        <p id="cards-subtitle" class="text-xs text-brand-muted mb-6">—</p>
+        <div id="cards-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 w-full max-w-[900px]"></div>
+        <p id="cards-empty" class="hidden text-xs text-brand-muted mt-8">В этой коллекции пока нет образов</p>
+      </div>
+    </div>
+
+    <!-- ПУСТО -->
+    <div id="empty-state" class="hidden absolute inset-0 z-[15] items-center justify-center p-6">
+      <div class="bg-brand-card border border-brand-border rounded-2xl p-7 max-w-md text-center shadow-xl rise">
+        <span class="w-14 h-14 rounded-2xl grid place-items-center mx-auto mb-4 bg-brand-bg border border-brand-border"><i data-lucide="shirt" class="w-7 h-7 text-brand-dark"></i></span>
+        <h3 class="text-xl font-semibold mb-2">Здесь появятся ваши образы</h3>
+        <p class="text-brand-muted text-xs leading-relaxed mb-5">Создайте коллекцию слева, затем соберите образ в примерочной и нажмите «Сохранить образ» — либо добавьте готовый .GLB прямо здесь.</p>
+        <div class="flex flex-col sm:flex-row gap-2 justify-center">
+          <a href="index.html" class="bg-brand-dark text-white px-4 py-2.5 rounded-xl text-xs font-medium hover:bg-gray-800 flex items-center justify-center gap-2"><i data-lucide="wand-2" class="w-4 h-4"></i> В примерочную</a>
+          <button id="demo-btn" class="border border-brand-border px-4 py-2.5 rounded-xl text-xs font-medium hover:bg-brand-bg flex items-center justify-center gap-2"><i data-lucide="person-standing" class="w-4 h-4 text-amber-600"></i> Показать манекен</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- МОДАЛКА -->
+<div id="modal" class="hidden fixed inset-0 z-[80] items-center justify-center bg-brand-text/40 backdrop-blur-sm p-6">
+  <div class="bg-brand-card border border-brand-border rounded-2xl p-6 max-w-sm w-full shadow-2xl rise">
+    <div class="flex items-center gap-3 mb-3">
+      <span class="w-10 h-10 rounded-xl grid place-items-center bg-red-50 border border-red-200"><i data-lucide="alert-triangle" class="w-5 h-5 text-red-600"></i></span>
+      <h3 id="modal-title" class="font-semibold text-base">Удалить?</h3>
+    </div>
+    <p id="modal-text" class="text-xs text-brand-muted leading-relaxed mb-5"></p>
+    <div class="flex gap-2">
+      <button id="modal-cancel" class="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-brand-border hover:bg-brand-bg">Отмена</button>
+      <button id="modal-ok" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-red-600 text-white hover:brightness-110">Удалить</button>
+    </div>
+  </div>
+</div>
+
+<!-- ИМЯ ОБРАЗА -->
+<div id="name-modal" class="hidden fixed inset-0 z-[80] items-center justify-center bg-brand-text/40 backdrop-blur-sm p-6">
+  <div class="bg-brand-card border border-brand-border rounded-2xl p-6 max-w-sm w-full shadow-2xl rise">
+    <h3 class="font-semibold text-base mb-1">Название образа</h3>
+    <p id="name-modal-sub" class="text-xs text-brand-muted mb-4">Файл будет добавлен в выбранную коллекцию.</p>
+    <input id="name-modal-input" type="text" maxlength="60" class="fld w-full px-3 py-2 text-sm mb-1" placeholder="Например: Зимний образ №1">
+    <p id="name-modal-err" class="hidden text-[10px] text-red-600 mb-2">Введите название</p>
+    <div class="flex gap-2 mt-4">
+      <button id="name-modal-cancel" class="flex-1 py-2.5 rounded-xl text-xs font-semibold border border-brand-border hover:bg-brand-bg">Отмена</button>
+      <button id="name-modal-ok" class="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-brand-dark text-white hover:bg-gray-800">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+
+/* ───────── утилиты ───────── */
+const $ = id => document.getElementById(id);
+const icons = () => { try { window.lucide && lucide.createIcons(); } catch(e){} };
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const clamp = (v,a,b) => Math.min(b, Math.max(a,v));
+const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+function on(id, ev, fn){ const el = $(id); if(el) el.addEventListener(ev, fn); else console.warn('нет элемента', id); }
+function fatal(msg){ const b=$('fatal'); if(!b) return; $('fatal-text').textContent = msg; b.classList.remove('hidden'); icons(); }
+window.addEventListener('error', e => fatal('Ошибка скрипта: ' + (e.message||'')));
+
+let toastT = null;
+function toast(msg, ms){
+  const t = $('toast'); if(!t) return;
+  t.textContent = msg; t.classList.remove('opacity-0'); t.classList.add('toastin');
+  clearTimeout(toastT); toastT = setTimeout(() => { t.classList.add('opacity-0'); t.classList.remove('toastin'); }, ms || 2600);
+}
+function overlay(on_, text, sub){
+  $('loading-text').textContent = text || 'Загрузка…';
+  $('loading-sub').textContent = sub || '';
+  $('loading-overlay').style.display = on_ ? 'flex' : 'none';
+}
+function confirmAsk(title, text){
+  return new Promise(res => {
+    $('modal-title').textContent = title; $('modal-text').textContent = text;
+    const m = $('modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    const done = v => { m.classList.add('hidden'); m.classList.remove('flex'); $('modal-ok').onclick=null; $('modal-cancel').onclick=null; res(v); };
+    $('modal-ok').onclick = () => done(true);
+    $('modal-cancel').onclick = () => done(false);
+  });
+}
+function askName(initial, sub){
+  return new Promise(res => {
+    const m = $('name-modal'); const inp = $('name-modal-input');
+    $('name-modal-sub').textContent = sub || '';
+    $('name-modal-err').classList.add('hidden');
+    inp.value = initial || '';
+    m.classList.remove('hidden'); m.classList.add('flex');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    const done = v => { m.classList.add('hidden'); m.classList.remove('flex'); $('name-modal-ok').onclick=null; $('name-modal-cancel').onclick=null; inp.onkeydown=null; res(v); };
+    $('name-modal-ok').onclick = () => { const v = inp.value.trim(); if(!v){ $('name-modal-err').classList.remove('hidden'); inp.focus(); return; } done(v); };
+    $('name-modal-cancel').onclick = () => done(null);
+    inp.onkeydown = e => { if(e.key==='Enter') $('name-modal-ok').click(); if(e.key==='Escape') done(null); };
+  });
+}
+function plural(n,f){ const a=Math.abs(n)%100,b=a%10; if(a>10&&a<20)return f[2]; if(b>1&&b<5)return f[1]; if(b===1)return f[0]; return f[2]; }
+function download(blob, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6000);
+}
+const safeName = s => String(s||'collection').replace(/[^\wа-яё\- ]+/gi,'').trim().replace(/\s+/g,'_').slice(0,40) || 'collection';
+
+/* ───────── хранилище ───────── */
+const COL_KEY='vf_collections', ACTIVE_KEY='vf_active_collection', EDIT_KEY='vf_edit_look', VIEW_KEY='vf_collection_view';
+const LS = (() => { try { localStorage.setItem('__t','1'); localStorage.removeItem('__t'); return localStorage; } catch(e){ const m=new Map(); return { getItem:k=>m.has(k)?m.get(k):null, setItem:(k,v)=>m.set(k,String(v)), removeItem:k=>m.delete(k) }; } })();
+const getCols = () => { try { return JSON.parse(LS.getItem(COL_KEY)) || []; } catch(e){ return []; } };
+const setCols = l => { try { LS.setItem(COL_KEY, JSON.stringify(l)); } catch(e){ toast('Не удалось сохранить коллекцию'); } };
+
+const Store = {
+  db:null, mem:new Map(), persistent:false,
+  async init(){
+    try {
+      this.db = await new Promise((res,rej) => {
+        const r = indexedDB.open('virtualfit', 1);
+        r.onupgradeneeded = () => {
+          const db = r.result;
+          if(!db.objectStoreNames.contains('looks')){
+            const st = db.createObjectStore('looks',{keyPath:'id'});
+            st.createIndex('collectionId','collectionId',{unique:false});
+          }
+        };
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+        r.onblocked = () => rej(new Error('blocked'));
+        setTimeout(() => rej(new Error('timeout')), 4000);
+      });
+      this.persistent = true;
+    } catch(e){
+      this.persistent = false;
+      $('storage-warn').classList.remove('hidden'); icons();
+    }
+  },
+  async list(colId){
+    if(!this.persistent) return [...this.mem.values()].filter(l => l.collectionId===colId);
+    const db = this.db;
+    return new Promise((res,rej) => {
+      const tx = db.transaction('looks','readonly'); const st = tx.objectStore('looks');
+      const hasIdx = Array.from(st.indexNames).indexOf('collectionId') >= 0;
+      const rq = hasIdx ? st.index('collectionId').getAll(colId) : st.getAll();
+      rq.onsuccess = () => { let r = rq.result || []; if(!hasIdx) r = r.filter(x => x.collectionId===colId); res(r); };
+      rq.onerror = () => rej(rq.error);
+    });
+  },
+  async get(id){
+    if(!this.persistent) return this.mem.get(id) || null;
+    const db = this.db;
+    return new Promise((res,rej) => {
+      const rq = db.transaction('looks','readonly').objectStore('looks').get(id);
+      rq.onsuccess = () => res(rq.result || null); rq.onerror = () => rej(rq.error);
+    });
+  },
+  async put(look){
+    if(!this.persistent){ this.mem.set(look.id, look); return; }
+    const db = this.db;
+    return new Promise((res,rej) => {
+      const tx = db.transaction('looks','readwrite'); tx.objectStore('looks').put(look);
+      tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
+    });
+  },
+  async del(id){
+    if(!this.persistent){ this.mem.delete(id); return; }
+    const db = this.db;
+    return new Promise((res,rej) => {
+      const tx = db.transaction('looks','readwrite'); tx.objectStore('looks').delete(id);
+      tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
+    });
+  }
+};
+
+/* ───────── состояние сцены ───────── */
+const DEF = { speed:10, diameter:4.8, scale:100, brightness:1, lift:20, distance:8.6, azimuth:0, bg:'studio', shadows:true, grid:false };
+const S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(LS.getItem(VIEW_KEY) || '{}')); } catch(e){}
+S.mode = 'carousel'; S.playing = true; S.sort = 'order'; S.query = '';
+S.activeId = LS.getItem(ACTIVE_KEY) || null;
+const saveView = () => { const o={}; Object.keys(DEF).forEach(k => o[k]=S[k]); try{ LS.setItem(VIEW_KEY, JSON.stringify(o)); }catch(e){} };
+
+const BG = {
+  studio:   { css:'linear-gradient(180deg,#FDFDFE 0%,#ECEEF1 100%)', color:0xF1F3F6 },
+  warm:     { css:'linear-gradient(180deg,#FFFDF8 0%,#F3E9DC 100%)', color:0xF6EEE2 },
+  cool:     { css:'linear-gradient(180deg,#FAFCFF 0%,#E3EAF4 100%)', color:0xE9EFF7 },
+  graphite: { css:'linear-gradient(180deg,#2A3038 0%,#12161C 100%)', color:0x1A1F26 }
+};
+
+/* ───────── three ───────── */
+const container = $('canvas-container');
+const scene = new THREE.Scene();
+scene.background = null;
+
+const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+container.appendChild(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = envTex; pmrem.dispose();
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0xd6dae2, 3.2); scene.add(hemi);
+const amb  = new THREE.AmbientLight(0xffffff, 0.45); scene.add(amb);
+const lF = new THREE.DirectionalLight(0xffffff, 1.0); lF.position.set(0,3,6); scene.add(lF);
+const lB = new THREE.DirectionalLight(0xffffff, 0.8); lB.position.set(0,3,-6); scene.add(lB);
+const lL = new THREE.DirectionalLight(0xffffff, 0.7); lL.position.set(-6,3,1); scene.add(lL);
+const lR = new THREE.DirectionalLight(0xffffff, 0.7); lR.position.set(6,3,1); scene.add(lR);
+const LIGHTS = [[hemi,3.2],[amb,0.45],[lF,1.0],[lB,0.8],[lL,0.7],[lR,0.7]];
+
+const grid = new THREE.GridHelper(28, 28, 0x9CA3AF, 0xD8DDE4);
+grid.material.transparent = true; grid.material.opacity = 0.5; grid.position.y = 0.002; grid.visible = false;
+scene.add(grid);
+
+function radialTex(a){
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'); const g = x.createRadialGradient(128,128,8,128,128,128);
+  g.addColorStop(0, 'rgba(17,24,39,'+a+')'); g.addColorStop(1,'rgba(17,24,39,0)');
+  x.fillStyle = g; x.fillRect(0,0,256,256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const shadowGeo = new THREE.PlaneGeometry(1,1);
+const shadowTex = radialTex(0.5);
+
+const ring = new THREE.Group(); scene.add(ring);
+const pool = [];
+let instances = [];
+let rot = 0, R = 2.4, targetR = 2.4, fling = 0, dragging = false;
+const cam = { az:0, lift:S.lift, dist:S.distance };
+
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/');
+const loader = new GLTFLoader(); loader.setDRACOLoader(draco);
+const loadGLB = url => new Promise((res,rej) => loader.load(url, res, undefined, rej));
+
+function normalize(obj, target){
+  const wrap = new THREE.Group(); wrap.add(obj);
+  obj.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const md = Math.max(size.x,size.y,size.z,1e-6);
+  obj.scale.setScalar(target/md); obj.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(obj);
+  const c = box.getCenter(new THREE.Vector3());
+  obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box.min.y;
+  const s2 = box.getSize(new THREE.Vector3());
+  return { wrap, foot: Math.max(s2.x,s2.z) };
+}
+function disposeTree(root){
+  const G=new Set(), M=new Set(), T=new Set();
+  root.traverse(o => {
+    if(o.geometry) G.add(o.geometry);
+    const ms = Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
+    ms.forEach(m => { M.add(m); for(const k in m){ const v=m[k]; if(v && v.isTexture) T.add(v); } });
+  });
+  G.forEach(g=>g.dispose()); T.forEach(t=>t.dispose()); M.forEach(m=>m.dispose());
+}
+function clearInstances(){
+  instances.forEach(i => {
+    if(i.mixer){ i.mixer.stopAllAction(); i.mixer.uncacheRoot(i.root); }
+    ring.remove(i.root); i.shMat.dispose();
+  });
+  instances = [];
+}
+function clearPool(){ clearInstances(); pool.forEach(e => disposeTree(e.object)); pool.length = 0; updateCount(); }
+
+function buildInstances(){
+  clearInstances();
+  pool.forEach(entry => {
+    const root = skeletonClone(entry.object);
+    root.traverse(o => { if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; if(o.isSkinnedMesh) o.frustumCulled=false; } });
+    const shMat = new THREE.MeshBasicMaterial({ map:shadowTex, transparent:true, opacity:0.34, depthWrite:false });
+    const sh = new THREE.Mesh(shadowGeo, shMat);
+    sh.rotation.x = -Math.PI/2; sh.position.y = 0.004; sh.scale.setScalar(entry.foot*1.5);
+    sh.visible = S.shadows; root.add(sh);
+    let mixer = null;
+    if(entry.clips && entry.clips.length){
+      mixer = new THREE.AnimationMixer(root);
+      const clip = entry.clips.find(c => /idle|stand|pose/i.test(c.name)) || entry.clips[0];
+      mixer.clipAction(clip).play(); mixer.update(0);
+    }
+    ring.add(root);
+    instances.push({ root, entry, mixer, shMat, sh });
+  });
+  targetR = instances.length > 1 ? S.diameter/2 : 0;
+  updateCount();
+}
+function updateCount(){
+  const n = pool.length;
+  $('active-col-count').textContent = n;
+  const col = getCols().find(c => c.id === S.activeId);
+  $('active-col-name').textContent = col ? col.name : 'Выберите коллекцию';
+  $('cards-title').textContent = col ? col.name : 'Коллекция не выбрана';
+  $('cards-subtitle').textContent = n + ' ' + plural(n,['образ','образа','образов']);
+  const empty = n === 0;
+  $('empty-state').classList.toggle('hidden', !empty);
+  $('empty-state').classList.toggle('flex', empty);
+  $('cards-view').style.visibility = (S.mode==='cards' && empty) ? 'hidden' : '';
+  $('export-btn').disabled = empty;
+  $('export-btn').style.opacity = empty ? .45 : 1;
+}
+
+/* камера */
+const camTarget = new THREE.Vector3(0, 0.85, 0);
+function applyCamera(dt){
+  cam.az   += ((S.azimuth*Math.PI/180) - cam.az) * (1-Math.exp(-6*dt));
+  cam.lift += (S.lift - cam.lift) * (1-Math.exp(-7*dt));
+  cam.dist += (S.distance - cam.dist) * (1-Math.exp(-6*dt));
+  const el = (cam.lift/100)*(Math.PI/3.2);
+  const hd = Math.cos(el)*cam.dist;
+  camTarget.y = 0.85 * (S.scale/100);
+  camera.position.set(Math.sin(cam.az)*hd, camTarget.y + Math.sin(el)*cam.dist, Math.cos(cam.az)*hd);
+  camera.lookAt(camTarget);
+}
+
+let shooting = false, recording = false;
+const clock = new THREE.Clock();
+function tick(){
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if(shooting || S.mode !== 'carousel') return;
+  if(S.playing && !dragging && !recording) rot += S.speed*Math.PI/180*dt;
+  if(recording) rot += (Math.PI*2/10)*dt;
+  rot += fling*dt; fling *= Math.exp(-2.5*dt);
+  rot %= Math.PI*2;
+  R += (targetR - R) * (1-Math.exp(-4*dt));
+  ring.rotation.y = rot;
+  const sc = S.scale/100;
+  instances.forEach((it,i) => {
+    const a = instances.length ? i*(Math.PI*2/instances.length) : 0;
+    it.root.position.set(Math.sin(a)*R, 0, Math.cos(a)*R);
+    it.root.rotation.y = a;
+    it.root.scale.setScalar(sc);
+    if(it.mixer) it.mixer.update(dt);
+  });
+  applyCamera(dt);
+  renderer.render(scene, camera);
+}
+function resize(){
+  if(shooting) return;
+  const w = container.clientWidth || 1, h = container.clientHeight || 1;
+  renderer.setSize(w,h,false); camera.aspect = w/h; camera.updateProjectionMatrix();
+  if(S.mode==='carousel') renderer.render(scene,camera);
+}
+window.addEventListener('resize', resize);
+
+/* указатель */
+const dom = renderer.domElement;
+let pDown=false,pId=null,lx=0,ly=0,lt=0,vel=0,pinch=0;
+dom.addEventListener('pointerdown', e => {
+  if(S.mode!=='carousel' || e.button!==0) return;
+  pDown=true; pId=e.pointerId; dragging=true; lx=e.clientX; ly=e.clientY; lt=performance.now(); vel=0; fling=0;
+  try{ dom.setPointerCapture(e.pointerId); }catch(err){}
+});
+dom.addEventListener('pointermove', e => {
+  if(!pDown || e.pointerId!==pId) return;
+  const now=performance.now(), dx=e.clientX-lx, dy=e.clientY-ly, ms=Math.max(now-lt,1);
+  rot += dx*0.006; vel = (dx*0.006)/(ms/1000);
+  S.lift = clamp(S.lift + dy*0.18, 0, 60); syncRange('lift');
+  lx=e.clientX; ly=e.clientY; lt=now;
+});
+const endP = e => { if(e.pointerId===pId){ pDown=false; dragging=false; fling=clamp(vel,-2.5,2.5); } };
+dom.addEventListener('pointerup', endP); dom.addEventListener('pointercancel', endP);
+dom.addEventListener('wheel', e => {
+  if(S.mode!=='carousel') return;
+  e.preventDefault();
+  S.distance = clamp(S.distance*Math.exp(e.deltaY*0.0011), 4, 16); syncRange('distance');
+}, {passive:false});
+dom.addEventListener('touchmove', e => {
+  if(e.touches.length===2){
+    const d = Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+    if(pinch){ S.distance = clamp(S.distance*(pinch/d),4,16); syncRange('distance'); }
+    pinch=d; dragging=false;
+  }
+}, {passive:true});
+dom.addEventListener('touchend', () => { pinch=0; });
+
+/* ───────── контролы ───────── */
+const FMT = {
+  speed:v=>Math.round(v)+'°/с', diameter:v=>(+v).toFixed(1)+' м', scale:v=>Math.round(v)+'%',
+  brightness:v=>(+v).toFixed(1), lift:v=>Math.round(v)+'%', distance:v=>(+v).toFixed(1), azimuth:v=>Math.round(v)+'°'
+};
+const ranges = {};
+document.querySelectorAll('[data-r]').forEach(box => {
+  const k = box.dataset.r, inp = box.querySelector('input'), out = box.querySelector('[data-o]');
+  ranges[k] = { inp, out };
+  inp.value = S[k]; paint(inp); out.textContent = FMT[k](S[k]);
+  inp.addEventListener('input', () => { S[k] = parseFloat(inp.value); out.textContent = FMT[k](S[k]); paint(inp); applySetting(k); saveView(); });
+});
+function paint(inp){ const a=parseFloat(inp.min),b=parseFloat(inp.max); inp.style.setProperty('--p', ((parseFloat(inp.value)-a)/(b-a)*100).toFixed(1)+'%'); }
+function syncRange(k){ const r=ranges[k]; if(!r) return; r.inp.value=S[k]; r.out.textContent=FMT[k](S[k]); paint(r.inp); saveView(); }
+function applySetting(k){
+  if(k==='brightness') LIGHTS.forEach(([l,b]) => l.intensity = b*S.brightness);
+  if(k==='diameter') targetR = instances.length>1 ? S.diameter/2 : 0;
+  if(k==='shadows') instances.forEach(i => i.sh.visible = S.shadows);
+  if(k==='grid') grid.visible = S.grid;
+}
+function applyBg(){
+  const p = BG[S.bg] || BG.studio;
+  container.style.background = p.css;
+  const dark = S.bg === 'graphite';
+  grid.material.opacity = dark ? 0.22 : 0.5;
+  $('bg-select').value = S.bg;
+}
+function applyAll(){
+  Object.keys(ranges).forEach(syncRange);
+  applySetting('brightness'); applySetting('diameter'); applySetting('shadows'); applySetting('grid');
+  applyBg();
+  document.querySelectorAll('[data-t]').forEach(b => b.querySelector('.sw').classList.toggle('on', !!S[b.dataset.t]));
+}
+document.querySelectorAll('[data-t]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.t; S[k] = !S[k];
+    btn.querySelector('.sw').classList.toggle('on', S[k]);
+    applySetting(k); saveView();
+    if(S.mode==='carousel') renderer.render(scene,camera);
+  });
+});
+$('bg-select').addEventListener('change', e => { S.bg = e.target.value; applyBg(); saveView(); if(S.mode==='carousel') renderer.render(scene,camera); });
+on('reset-btn','click', () => { Object.assign(S, DEF); rot=0; applyAll(); saveView(); toast('Настройки сброшены'); });
+on('rand-btn','click', () => {
+  const r=(a,b)=>a+Math.random()*(b-a);
+  S.speed=Math.round(r(4,24)); S.diameter=+r(2.6,7.4).toFixed(1); S.scale=Math.round(r(80,190)/5)*5;
+  S.lift=Math.round(r(6,42)); S.distance=+r(6,12).toFixed(1); S.azimuth=Math.round(r(-90,90));
+  S.bg=['studio','warm','cool','graphite'][Math.floor(Math.random()*4)];
+  applyAll(); saveView(); toast('Собрана новая сцена');
+});
+function setPlaying(v){ S.playing=v; $('playpause-btn').innerHTML='<i data-lucide="'+(v?'pause':'play')+'" class="w-3.5 h-3.5 text-brand-dark"></i>'; icons(); }
+on('playpause-btn','click', () => setPlaying(!S.playing));
+
+/* ───────── режимы ───────── */
+function setMode(m){
+  S.mode = m;
+  $('mode-seg').dataset.mode = m;
+  $('mode-seg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode===m));
+  const cards = m==='cards';
+  $('cards-view').classList.toggle('hidden', !cards);
+  container.style.opacity = cards ? '0' : '1';
+  container.style.pointerEvents = cards ? 'none' : 'auto';
+  $('playpause-btn').classList.toggle('hidden', cards);
+  $('export-label').textContent = cards ? 'Экспорт фото коллекции' : 'Экспорт видео (.mp4)';
+  $('export-icon').setAttribute('data-lucide', cards ? 'image-down' : 'video');
+  icons(); updateCount();
+  if(cards) renderCards(); else resize();
+}
+$('mode-seg').querySelectorAll('button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+/* ───────── превью ───────── */
+let pvR=null, pvScene=null, pvCam=null;
+const previews = {};
+function ensurePV(){
+  if(pvR) return;
+  pvR = new THREE.WebGLRenderer({ antialias:true, alpha:false, preserveDrawingBuffer:true });
+  pvR.setPixelRatio(2); pvR.setSize(440,560,false);
+  pvR.outputColorSpace = THREE.SRGBColorSpace; pvR.toneMapping = THREE.NoToneMapping;
+  pvScene = new THREE.Scene();
+  pvScene.background = new THREE.Color(0xF8F9FA);
+  pvScene.environment = envTex;
+  pvCam = new THREE.PerspectiveCamera(34, 440/560, 0.1, 100);
+  pvScene.add(new THREE.HemisphereLight(0xffffff,0xd6dae2,3.2));
+  pvScene.add(new THREE.AmbientLight(0xffffff,0.45));
+  [[0,3,6,1],[0,3,-6,.8],[-6,3,1,.7],[6,3,1,.7]].forEach(([x,y,z,i]) => { const l=new THREE.DirectionalLight(0xffffff,i); l.position.set(x,y,z); pvScene.add(l); });
+}
+function shoot(entry,w,h){
+  ensurePV();
+  shooting = true;
+  pvR.setSize(w,h,false); pvCam.aspect = w/h;
+  pvScene.add(entry.object); entry.object.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(entry.object);
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const md = Math.max(size.x,size.y,size.z,1e-6);
+  const d = (md/2)/Math.tan(pvCam.fov*Math.PI/360)*1.5, ang=0.42;
+  pvCam.position.set(c.x+d*Math.sin(ang), c.y+size.y*0.1, c.z+d*Math.cos(ang));
+  pvCam.lookAt(c); pvCam.updateProjectionMatrix();
+  pvR.render(pvScene,pvCam);
+  const out = document.createElement('canvas'); out.width=w; out.height=h;
+  out.getContext('2d').drawImage(pvR.domElement,0,0,w,h);
+  pvScene.remove(entry.object);
+  shooting = false;
+  return out;
+}
+async function makePreviews(){
+  const need = pool.filter(e => e.lookId && !previews[e.lookId]);
+  if(!need.length) return;
+  overlay(true,'Готовим превью', need.length+' '+plural(need.length,['снимок','снимка','снимков']));
+  for(const e of need){
+    await frame();
+    try {
+      const c = shoot(e,440,560);
+      previews[e.lookId] = c.toDataURL('image/jpeg',0.9);
+      const rec = await Store.get(e.lookId);
+      if(rec){ rec.preview = previews[e.lookId]; await Store.put(rec); }
+    } catch(err){ console.warn('превью', err); }
+  }
+  overlay(false);
+}
+const previewOf = l => previews[l.id] || l.preview || '';
+
+/* ───────── карточки ───────── */
+let currentLooks = [];
+function renderCards(){
+  const g = $('cards-grid'), col = getCols().find(c => c.id===S.activeId);
+  const list = currentLooks.filter(l => !S.query || String(l.title||'').toLowerCase().includes(S.query));
+  $('cards-title').textContent = col ? col.name : 'Коллекция не выбрана';
+  $('cards-subtitle').textContent = list.length + ' ' + plural(list.length,['образ','образа','образов']);
+  if(!list.length){ g.innerHTML=''; $('cards-empty').classList.remove('hidden'); return; }
+  $('cards-empty').classList.add('hidden');
+  g.innerHTML = list.map((l,i) => {
+    const p = previewOf(l);
+    return `<article class="gcard rise" style="animation-delay:${Math.min(i*60,420)}ms">
+      <div class="relative aspect-[3/4] bg-brand-bg overflow-hidden">
+        ${p ? '<img src="'+p+'" alt="'+esc(l.title)+'" class="w-full h-full object-cover">' : '<div class="w-full h-full grid place-items-center"><i data-lucide="shirt" class="w-9 h-9 text-brand-border"></i></div>'}
+        <span class="absolute top-2 left-2 text-[10px] font-bold bg-brand-card/90 border border-brand-border rounded px-1.5 py-0.5">${String(i+1).padStart(2,'0')}</span>
+        <div class="acts absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity">
+          <button class="c-edit w-7 h-7 rounded-lg bg-brand-card border border-brand-border grid place-items-center hover:border-amber-400 shadow-sm" data-id="${l.id}" title="Редактировать"><i data-lucide="pencil" class="w-3.5 h-3.5 text-amber-600 pointer-events-none"></i></button>
+          <button class="c-shot w-7 h-7 rounded-lg bg-brand-card border border-brand-border grid place-items-center hover:border-blue-400 shadow-sm" data-id="${l.id}" title="Скачать фото"><i data-lucide="camera" class="w-3.5 h-3.5 text-blue-600 pointer-events-none"></i></button>
+          <button class="c-del w-7 h-7 rounded-lg bg-brand-card border border-brand-border grid place-items-center hover:border-red-400 shadow-sm" data-id="${l.id}" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-600 pointer-events-none"></i></button>
+        </div>
+      </div>
+      <div class="p-2.5 border-t border-brand-border">
+        <p class="text-xs font-semibold truncate">${esc(l.title||'Без названия')}</p>
+        <p class="text-[10px] text-brand-muted mt-0.5">${l.createdAt?new Date(l.createdAt).toLocaleDateString('ru-RU'):''}</p>
+      </div>
+    </article>`;
+  }).join('');
+  icons();
+  g.querySelectorAll('.gcard').forEach(card => {
+    const a = card.querySelector('.acts');
+    card.addEventListener('mouseenter', () => a.style.opacity='1');
+    card.addEventListener('mouseleave', () => a.style.opacity='0');
+  });
+  g.querySelectorAll('.c-edit').forEach(b => b.onclick = () => editLook(b.dataset.id));
+  g.querySelectorAll('.c-shot').forEach(b => b.onclick = () => shotOne(b.dataset.id));
+  g.querySelectorAll('.c-del').forEach(b => b.onclick = () => removeLook(b.dataset.id));
+}
+
+/* ───────── список коллекций ───────── */
+const cache = {};
+function sortLooks(a){
+  const l = a.slice();
+  if(S.sort==='title') l.sort((x,y)=>String(x.title).localeCompare(String(y.title),'ru'));
+  else if(S.sort==='new') l.sort((x,y)=>(y.createdAt||0)-(x.createdAt||0));
+  else if(S.sort==='old') l.sort((x,y)=>(x.createdAt||0)-(y.createdAt||0));
+  else l.sort((x,y)=>(x.order ?? x.createdAt ?? 0)-(y.order ?? y.createdAt ?? 0));
+  return l;
+}
+async function renderList(){
+  const cols = getCols(); const host = $('collections-list');
+  $('col-count').textContent = cols.length;
+  if(!cols.length){
+    host.innerHTML = '<div class="text-center mt-8 px-3"><i data-lucide="folder-plus" class="w-8 h-8 mx-auto mb-3 text-brand-muted opacity-60"></i><p class="text-xs text-brand-muted leading-relaxed">Коллекций пока нет.<br>Нажмите «Создать коллекцию».</p></div>';
+    icons(); return;
+  }
+  for(const c of cols){ try { cache[c.id] = await Store.list(c.id) || []; } catch(e){ cache[c.id] = cache[c.id]||[]; } }
+  const q = S.query;
+  const vis = cols.filter(c => !q || c.name.toLowerCase().includes(q) || (cache[c.id]||[]).some(l => String(l.title||'').toLowerCase().includes(q)));
+  if(!vis.length){ host.innerHTML = '<p class="text-xs text-brand-muted text-center mt-8 px-2">Ничего не найдено</p>'; return; }
+
+  host.innerHTML = vis.map(c => {
+    const all = sortLooks(cache[c.id]||[]);
+    const shown = all.filter(l => !q || String(l.title||'').toLowerCase().includes(q));
+    const active = c.id===S.activeId;
+    const thumbs = all.slice(0,4).map(l => { const p=previewOf(l); return p
+      ? '<img src="'+p+'" class="w-9 h-9 rounded-md object-cover border border-brand-border bg-brand-bg">'
+      : '<div class="w-9 h-9 rounded-md border border-brand-border bg-brand-bg grid place-items-center"><i data-lucide="shirt" class="w-3.5 h-3.5 text-brand-muted"></i></div>'; }).join('');
+    const rows = shown.map(l => { const p=previewOf(l); const drag = S.sort==='order' && l.id!=='demo';
+      return `<div class="look-row group/l flex items-center gap-1.5 px-2 py-1.5 rounded-lg" draggable="${drag}" data-id="${l.id}">
+        <i data-lucide="grip-vertical" class="w-3 h-3 shrink-0 ${drag?'text-brand-muted cursor-grab':'text-brand-border'}"></i>
+        ${p?'<img src="'+p+'" class="w-8 h-8 rounded object-cover border border-brand-border shrink-0">':'<div class="w-8 h-8 rounded border border-brand-border bg-brand-bg grid place-items-center shrink-0"><i data-lucide="shirt" class="w-3 h-3 text-brand-muted"></i></div>'}
+        <span class="flex-1 truncate text-[11px] font-medium">${esc(l.title||'Без названия')}</span>
+        <button class="l-edit opacity-0 group-hover/l:opacity-100 p-1 rounded hover:bg-amber-100" data-id="${l.id}" title="Редактировать"><i data-lucide="pencil" class="w-3 h-3 text-amber-600 pointer-events-none"></i></button>
+        <button class="l-del opacity-0 group-hover/l:opacity-100 p-1 rounded hover:bg-red-100" data-id="${l.id}" title="Удалить"><i data-lucide="trash-2" class="w-3 h-3 text-red-600 pointer-events-none"></i></button>
+      </div>`; }).join('');
+    return `<div class="col-card ${active?'active':''}">
+      <div class="col-head cursor-pointer px-3 py-2.5" data-id="${c.id}">
+        <div class="flex items-center gap-1.5">
+          <i data-lucide="${active?'folder-open':'folder'}" class="w-4 h-4 ${active?'text-brand-dark':'text-brand-muted'} shrink-0"></i>
+          <span class="flex-1 truncate text-xs font-semibold">${esc(c.name)}</span>
+          <span class="text-[10px] text-brand-muted tabular-nums">${all.length}</span>
+          <button class="c-ren p-1 rounded hover:bg-gray-200" data-id="${c.id}" title="Переименовать"><i data-lucide="pencil-line" class="w-3 h-3 text-brand-muted pointer-events-none"></i></button>
+          <button class="c-del p-1 rounded hover:bg-red-100" data-id="${c.id}" title="Удалить коллекцию"><i data-lucide="trash-2" class="w-3 h-3 text-brand-muted pointer-events-none"></i></button>
+        </div>
+        ${all.length?'<div class="flex gap-1.5 mt-2">'+thumbs+(all.length>4?'<div class="w-9 h-9 rounded-md border border-brand-border bg-brand-bg grid place-items-center text-[9px] text-brand-muted font-bold">+'+(all.length-4)+'</div>':'')+'</div>':'<p class="text-[10px] text-brand-muted mt-1.5">Пусто — добавьте образы</p>'}
+        <div class="ren hidden mt-2"><div class="flex items-center gap-1">
+          <input type="text" maxlength="60" class="ren-in fld flex-1 min-w-0 px-2 py-1 text-[11px]" value="${esc(c.name)}">
+          <button class="ren-ok w-6 h-6 shrink-0 rounded bg-brand-dark text-white grid place-items-center" data-id="${c.id}"><i data-lucide="check" class="w-3 h-3 pointer-events-none"></i></button>
+        </div></div>
+      </div>
+      ${active&&shown.length?'<div class="border-t border-brand-border px-1.5 py-1.5 space-y-0.5">'+rows+'</div>':''}
+    </div>`;
+  }).join('');
+  icons();
+
+  host.querySelectorAll('.col-head').forEach(el => el.addEventListener('click', e => {
+    if(e.target.closest('.c-ren,.c-del,.ren')) return;
+    selectCollection(el.dataset.id);
+    if(innerWidth<1024) closeDrawers();
+  }));
+  host.querySelectorAll('.c-ren').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const h = b.closest('.col-head'), f = h.querySelector('.ren');
+    f.classList.toggle('hidden');
+    if(!f.classList.contains('hidden')){ const i=h.querySelector('.ren-in'); i.focus(); i.select(); }
+  });
+  host.querySelectorAll('.ren-ok').forEach(b => b.onclick = e => { e.stopPropagation(); renameCol(b.dataset.id, b.closest('.col-head').querySelector('.ren-in').value); });
+  host.querySelectorAll('.ren-in').forEach(i => {
+    i.onclick = e => e.stopPropagation();
+    i.onkeydown = e => { if(e.key==='Enter') renameCol(i.closest('.col-head').querySelector('.ren-ok').dataset.id, i.value); if(e.key==='Escape') renderList(); };
+  });
+  host.querySelectorAll('.c-del').forEach(b => b.onclick = e => { e.stopPropagation(); removeCol(b.dataset.id); });
+  host.querySelectorAll('.l-edit').forEach(b => b.onclick = e => { e.stopPropagation(); editLook(b.dataset.id); });
+  host.querySelectorAll('.l-del').forEach(b => b.onclick = e => { e.stopPropagation(); removeLook(b.dataset.id); });
+
+  let dragId=null;
+  host.querySelectorAll('.look-row[draggable="true"]').forEach(row => {
+    row.addEventListener('dragstart', e => { dragId=row.dataset.id; row.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; try{e.dataTransfer.setData('text/plain',dragId);}catch(err){} });
+    row.addEventListener('dragend', () => { row.classList.remove('dragging'); host.querySelectorAll('.over').forEach(r=>r.classList.remove('over')); });
+    row.addEventListener('dragover', e => { e.preventDefault(); if(row.dataset.id!==dragId) row.classList.add('over'); });
+    row.addEventListener('dragleave', () => row.classList.remove('over'));
+    row.addEventListener('drop', async e => {
+      e.preventDefault(); row.classList.remove('over');
+      const to=row.dataset.id; if(!dragId||dragId===to) return;
+      const list=sortLooks(cache[S.activeId]||[]);
+      const a=list.findIndex(l=>l.id===dragId), b=list.findIndex(l=>l.id===to);
+      if(a<0||b<0) return;
+      const [m]=list.splice(a,1); list.splice(b,0,m);
+      for(let i=0;i<list.length;i++){ list[i].order=i; await Store.put(list[i]); }
+      cache[S.activeId]=list; currentLooks=list;
+      const ids=list.map(l=>l.id); pool.sort((x,y)=>ids.indexOf(x.lookId)-ids.indexOf(y.lookId));
+      buildInstances(); renderList(); renderCards(); toast('Порядок обновлён');
+    });
+  });
+}
+
+/* ───────── операции ───────── */
+function renameCol(id, val){
+  const name=String(val||'').trim(); if(!name) return;
+  const cols=getCols(), c=cols.find(x=>x.id===id);
+  if(c){ c.name=name; setCols(cols); updateCount(); toast('Название обновлено'); }
+  renderList();
+}
+async function removeCol(id){
+  const col=getCols().find(c=>c.id===id); const backup=(cache[id]||[]).slice();
+  if(!await confirmAsk('Удалить коллекцию?','«'+(col?col.name:'')+'» и все её образы ('+backup.length+') будут удалены. Сразу после удаления можно вернуть.')) return;
+  for(const l of backup) await Store.del(l.id);
+  setCols(getCols().filter(c=>c.id!==id));
+  delete cache[id];
+  if(S.activeId===id){ S.activeId=null; LS.removeItem(ACTIVE_KEY); clearPool(); currentLooks=[]; updateCount(); renderCards(); }
+  renderList();
+  toast('Коллекция удалена · Вернуть?', 7000);
+  const t=$('toast'); t.style.pointerEvents='auto'; t.style.cursor='pointer';
+  const undo=async()=>{ t.removeEventListener('click',undo); t.style.pointerEvents='none';
+    setCols(getCols().concat([col])); for(const l of backup) await Store.put(l); await renderList(); selectCollection(col.id); toast('Коллекция восстановлена'); };
+  t.addEventListener('click', undo);
+  setTimeout(()=>{ t.removeEventListener('click',undo); t.style.pointerEvents='none'; t.style.cursor='default'; },7000);
+}
+async function removeLook(id){
+  if(id==='demo'){ const i=pool.findIndex(e=>e.lookId==='demo'); if(i>=0){ disposeTree(pool[i].object); pool.splice(i,1); buildInstances(); }
+    currentLooks=currentLooks.filter(l=>l.id!=='demo'); updateCount(); renderCards(); renderList(); toast('Демо-манекен убран'); return; }
+  const look=(cache[S.activeId]||currentLooks).find(l=>l.id===id); if(!look) return;
+  if(!await confirmAsk('Удалить образ?','«'+(look.title||'Без названия')+'» будет удалён. Сразу после удаления его можно вернуть.')) return;
+  await Store.del(id);
+  cache[S.activeId]=(cache[S.activeId]||[]).filter(l=>l.id!==id);
+  currentLooks=sortLooks(cache[S.activeId]);
+  const i=pool.findIndex(e=>e.lookId===id);
+  if(i>=0){ disposeTree(pool[i].object); pool.splice(i,1); buildInstances(); }
+  updateCount(); renderCards(); renderList();
+  toast('Образ удалён · Вернуть?',7000);
+  const t=$('toast'); t.style.pointerEvents='auto'; t.style.cursor='pointer';
+  const undo=async()=>{ t.removeEventListener('click',undo); t.style.pointerEvents='none';
+    await Store.put(look); cache[S.activeId]=(cache[S.activeId]||[]).concat([look]); currentLooks=sortLooks(cache[S.activeId]);
+    await loadOne(look); buildInstances(); updateCount(); renderCards(); renderList(); toast('Образ восстановлен'); };
+  t.addEventListener('click',undo);
+  setTimeout(()=>{ t.removeEventListener('click',undo); t.style.pointerEvents='none'; t.style.cursor='default'; },7000);
+}
+function editLook(id){
+  if(id==='demo'){ toast('Демо-манекен нельзя редактировать'); return; }
+  LS.setItem(EDIT_KEY,id); location.href='index.html';
+}
+async function loadOne(look){
+  if(!look.blob) return false;
+  const url=URL.createObjectURL(look.blob);
+  try { const g=await loadGLB(url); const n=normalize(g.scene,1.5);
+    pool.push({ lookId:look.id, title:look.title, object:n.wrap, foot:n.foot, clips:g.animations });
+    if(look.preview) previews[look.id]=look.preview;
+    return true;
+  } catch(e){ console.warn('не загрузился',look.title,e); return false; }
+  finally { URL.revokeObjectURL(url); }
+}
+let busyLoad=false;
+async function selectCollection(id){
+  if(busyLoad) return;
+  const col=getCols().find(c=>c.id===id);
+  S.activeId = col?id:null;
+  if(col) LS.setItem(ACTIVE_KEY,id); else LS.removeItem(ACTIVE_KEY);
+  clearPool(); currentLooks=[]; updateCount();
+  if(!col){ renderCards(); renderList(); return; }
+  busyLoad=true; overlay(true,'Загружаем коллекцию','«'+col.name+'»');
+  try {
+    const raw = await Store.list(id) || [];
+    cache[id]=raw; currentLooks=sortLooks(raw);
+    let ok=0;
+    for(let i=0;i<currentLooks.length;i++){
+      overlay(true,'Загружаем образы',(i+1)+' / '+currentLooks.length);
+      await frame();
+      if(await loadOne(currentLooks[i])) ok++;
+    }
+    buildInstances();
+    if(ok) await makePreviews();
+    updateCount(); renderCards();
+    if(ok) toast('Загружено образов: '+ok);
+    else if(currentLooks.length) toast('Образы не удалось прочитать');
+  } catch(e){ console.error(e); toast('Ошибка загрузки коллекции'); }
+  finally { overlay(false); busyLoad=false; renderList(); }
+}
+
+/* создание коллекции */
+on('create-col-btn','click', () => {
+  const f=$('create-col-form');
+  f.classList.toggle('hidden');
+  $('create-col-err').classList.add('hidden');
+  if(!f.classList.contains('hidden')){ $('create-col-name').value=''; $('create-col-name').focus(); }
+});
+on('create-col-cancel','click', () => $('create-col-form').classList.add('hidden'));
+async function createCol(){
+  const inp=$('create-col-name'), name=inp.value.trim();
+  if(!name){ $('create-col-err').classList.remove('hidden'); inp.focus(); return; }
+  const cols=getCols();
+  const c={ id:'col_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), name, createdAt:Date.now() };
+  cols.push(c); setCols(cols);
+  $('create-col-form').classList.add('hidden');
+  await renderList(); await selectCollection(c.id);
+  toast('Коллекция «'+name+'» создана');
+}
+on('create-col-ok','click', createCol);
+on('create-col-name','keydown', e => { if(e.key==='Enter') createCol(); if(e.key==='Escape') $('create-col-form').classList.add('hidden'); });
+on('search','input', e => { S.query=e.target.value.trim().toLowerCase(); renderList(); renderCards(); });
+on('sort','change', e => {
+  S.sort=e.target.value;
+  currentLooks=sortLooks(cache[S.activeId]||[]);
+  const ids=currentLooks.map(l=>l.id); pool.sort((a,b)=>ids.indexOf(a.lookId)-ids.indexOf(b.lookId));
+  buildInstances(); renderList(); renderCards();
+});
+on('refresh-btn','click', async () => { await renderList(); if(S.activeId) await selectCollection(S.activeId); toast('Обновлено из хранилища'); });
+
+/* добавление образа файлом */
+async function addLookFile(file){
+  if(!file || !/\.glb$/i.test(file.name)){ toast('Выберите файл .GLB'); return; }
+  let col=getCols().find(c=>c.id===S.activeId);
+  if(!col){
+    const nm = await askName('', 'Коллекций нет — введите название первой коллекции');
+    if(!nm) return;
+    col={ id:'col_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), name:nm, createdAt:Date.now() };
+    const cs=getCols(); cs.push(col); setCols(cs); S.activeId=col.id; LS.setItem(ACTIVE_KEY,col.id);
+    await renderList();
+  }
+  const title = await askName(file.name.replace(/\.glb$/i,''), 'Образ будет добавлен в «'+col.name+'»');
+  if(!title) return;
+  overlay(true,'Сохраняем образ…');
+  try {
+    const rec={ id:'look_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), collectionId:col.id, title, blob:file, createdAt:Date.now(), order:(cache[col.id]||[]).length };
+    await Store.put(rec);
+    cache[col.id]=(cache[col.id]||[]).concat([rec]);
+    currentLooks=sortLooks(cache[col.id]);
+    await loadOne(rec); buildInstances(); await makePreviews();
+    updateCount(); renderCards(); renderList();
+    toast(Store.persistent ? 'Образ «'+title+'» сохранён ✓' : 'Образ добавлен (только до перезагрузки)');
+  } catch(e){ console.error(e); toast('Не удалось сохранить образ'); }
+  finally { overlay(false); }
+}
+on('look-file','change', function(){ const f=this.files[0]; if(f) addLookFile(f); this.value=''; });
+on('glb-upload','change', function(){ const f=this.files[0]; if(f) addLookFile(f); this.value=''; });
+container.addEventListener('dragover', e => e.preventDefault());
+container.addEventListener('drop', e => { e.preventDefault(); const f=e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) addLookFile(f); });
+
+on('demo-btn','click', async () => {
+  overlay(true,'Загружаем манекен','манекенитог5.glb');
+  try {
+    const g=await loadGLB('./манекенитог5.glb'); const n=normalize(g.scene,1.5);
+    pool.push({ lookId:'demo', title:'Манекен (демо)', object:n.wrap, foot:n.foot, clips:g.animations });
+    currentLooks=[{id:'demo',title:'Манекен (демо)',createdAt:Date.now()}];
+    buildInstances(); updateCount(); renderCards(); toast('Манекен на сцене — демонстрация');
+  } catch(e){ toast('Файл манекенитог5.glb не найден рядом со страницей'); }
+  finally { overlay(false); }
+});
+
+/* ───────── фото ───────── */
+const loadImg = src => new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; });
+function rr(x,a,b,w,h,r){ x.beginPath(); x.moveTo(a+r,b); x.lineTo(a+w-r,b); x.quadraticCurveTo(a+w,b,a+w,b+r);
+  x.lineTo(a+w,b+h-r); x.quadraticCurveTo(a+w,b+h,a+w-r,b+h); x.lineTo(a+r,b+h); x.quadraticCurveTo(a,b+h,a,b+h-r);
+  x.lineTo(a,b+r); x.quadraticCurveTo(a,b,a+r,b); x.closePath(); }
+function cover(x,img,a,b,w,h){ const s=Math.max(w/img.width,h/img.height), dw=img.width*s, dh=img.height*s;
+  x.save(); rr(x,a,b,w,h,12); x.clip(); x.drawImage(img,a+(w-dw)/2,b+(h-dh)/2,dw,dh); x.restore(); }
+async function tileFor(look,w,h){
+  const e=pool.find(p=>p.lookId===look.id);
+  if(e){ try { return shoot(e,w,h); } catch(err){} }
+  const p=previewOf(look);
+  if(p){ try { return await loadImg(p); } catch(err){} }
+  const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d');
+  x.fillStyle='#F1F3F5'; x.fillRect(0,0,w,h);
+  x.fillStyle='#9CA3AF'; x.font='500 '+(w*0.05)+'px Inter, sans-serif'; x.textAlign='center'; x.fillText('нет превью',w/2,h/2);
+  return c;
+}
+async function shotOne(id){
+  const look=currentLooks.find(l=>l.id===id); if(!look) return;
+  overlay(true,'Снимаем образ',look.title||''); await frame();
+  try { const t=await tileFor(look,900,1150);
+    const c=document.createElement('canvas'); c.width=900; c.height=1150; c.getContext('2d').drawImage(t,0,0,900,1150);
+    c.toBlob(b=>{ download(b,'virtualfit_'+safeName(look.title)+'.png'); toast('Фото образа сохранено'); },'image/png');
+  } catch(e){ toast('Не удалось снять образ'); } finally { overlay(false); }
+}
+async function exportPhoto(){
+  if(!currentLooks.length){ toast('В коллекции нет образов'); return; }
+  overlay(true,'Собираем фото коллекции','0 / '+currentLooks.length); await frame();
+  try {
+    const items=[];
+    for(let i=0;i<currentLooks.length;i++){
+      overlay(true,'Собираем фото коллекции',(i+1)+' / '+currentLooks.length); await frame();
+      items.push({ img: await tileFor(currentLooks[i],560,720), title: currentLooks[i].title||'Без названия' });
+    }
+    const perRow=4, rows=Math.max(1,Math.ceil(items.length/perRow));
+    const cw=560,ch=720,cap=86,gap=28,pad=64,head=190,foot=96;
+    const used=Math.min(items.length,perRow);
+    const W=pad*2+used*cw+(used-1)*gap, H=head+rows*(ch+cap)+(rows-1)*gap+foot;
+    const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+    const bg=x.createLinearGradient(0,0,W*.3,H); bg.addColorStop(0,'#FFFFFF'); bg.addColorStop(.6,'#F8F9FA'); bg.addColorStop(1,'#EDF0F4');
+    x.fillStyle=bg; x.fillRect(0,0,W,H);
+    const line=x.createLinearGradient(pad,0,W-pad,0); line.addColorStop(0,'#1F2937'); line.addColorStop(.6,'#4B5563'); line.addColorStop(1,'#D97706');
+    x.fillStyle=line; x.fillRect(pad,52,W-pad*2,4);
+    const col=getCols().find(k=>k.id===S.activeId);
+    x.textAlign='left'; x.fillStyle='#6B7280'; x.font='600 20px Inter, sans-serif';
+    x.fillText('V I R T U A L F I T   ·   L O O K B O O K',pad,96);
+    x.fillStyle='#111827'; x.font='700 60px Inter, sans-serif';
+    x.fillText(col?col.name:'Коллекция',pad,160);
+    x.textAlign='right'; x.fillStyle='#6B7280'; x.font='500 20px Inter, sans-serif';
+    x.fillText(items.length+' '+plural(items.length,['образ','образа','образов'])+'  ·  '+new Date().toLocaleDateString('ru-RU'),W-pad,160);
+    x.textAlign='left';
+    items.forEach((it,i)=>{
+      const r=Math.floor(i/perRow), k=i%perRow;
+      const a=pad+k*(cw+gap), b=head+r*(ch+cap+gap);
+      x.save(); x.shadowColor='rgba(17,24,39,.2)'; x.shadowBlur=30; x.shadowOffsetY=12;
+      x.fillStyle='#FFFFFF'; rr(x,a,b,cw,ch,12); x.fill(); x.restore();
+      cover(x,it.img,a,b,cw,ch);
+      x.strokeStyle='#E5E7EB'; x.lineWidth=2; rr(x,a,b,cw,ch,12); x.stroke();
+      x.fillStyle='#D97706'; x.font='700 28px Inter, sans-serif'; x.fillText(String(i+1).padStart(2,'0'),a,b+ch+46);
+      x.fillStyle='#111827'; x.font='600 24px Inter, sans-serif';
+      let t=it.title; while(x.measureText(t).width>cw-84 && t.length>4) t=t.slice(0,-2);
+      if(t!==it.title) t+='…';
+      x.fillText(t,a+56,b+ch+46);
+      x.fillStyle='#E5E7EB'; x.fillRect(a,b+ch+64,cw,2);
+    });
+    x.fillStyle=line; x.fillRect(pad,H-58,W-pad*2,3);
+    x.fillStyle='#6B7280'; x.font='500 18px Inter, sans-serif';
+    x.fillText('virtualfit · коллекции',pad,H-28);
+    x.textAlign='right'; x.fillText('снимок 3D-сцены',W-pad,H-28);
+    c.toBlob(b=>{ download(b,'virtualfit_'+safeName(col?col.name:'collection')+'.png'); toast('Фото коллекции сохранено ✓'); },'image/png');
+  } catch(e){ console.error(e); toast('Не удалось собрать фото'); }
+  finally { overlay(false); }
+}
+
+/* ───────── видео ───────── */
+let recRaf=0, recCancel=false;
+async function exportVideo(){
+  if(recording) return;
+  if(!pool.length){ toast('Сначала выберите коллекцию с образами'); return; }
+  if(typeof MediaRecorder==='undefined'){ toast('Браузер не поддерживает запись видео'); return; }
+  const types=['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'];
+  const mime=types.find(t=>{ try{ return MediaRecorder.isTypeSupported(t); }catch(e){ return false; } });
+  if(!mime){ toast('Запись видео недоступна в этом браузере'); return; }
+  const isMp4=mime.indexOf('mp4')>=0;
+  if(!isMp4) toast('Браузер не умеет MP4 — сохраняем WebM');
+
+  const savedBg=scene.background;
+  scene.background=new THREE.Color((BG[S.bg]||BG.studio).color);
+  renderer.render(scene,camera);
+
+  let stream;
+  try { stream=renderer.domElement.captureStream(60); }
+  catch(e){ scene.background=savedBg; toast('Не удалось захватить canvas'); return; }
+
+  const chunks=[];
+  const rec=new MediaRecorder(stream,{ mimeType:mime, videoBitsPerSecond:12000000 });
+  rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  const stopped=new Promise(r=>rec.onstop=r);
+
+  const wasPlaying=S.playing, startRot=rot, t0=performance.now();
+  recCancel=false; recording=true;
+  $('rec-badge').classList.remove('hidden');
+  $('export-btn').disabled=true;
+  $('export-btn').innerHTML='<i data-lucide="loader-2" class="w-4 h-4 spin"></i><span>Запись…</span>'; icons();
+  rec.start(200);
+
+  await new Promise(resolve=>{
+    const step=()=>{
+      const el=(performance.now()-t0)/1000;
+      const p=((rot-startRot)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+      $('rec-time').textContent=el.toFixed(1)+'s';
+      $('rec-bar').style.width=Math.min(100,el/10*100)+'%';
+      if(recCancel||el>=10||p>=Math.PI*2-0.05) return resolve();
+      recRaf=requestAnimationFrame(step);
+    };
+    recRaf=requestAnimationFrame(step);
+  });
+  cancelAnimationFrame(recRaf);
+  try{ rec.stop(); }catch(e){}
+  await stopped;
+  stream.getTracks().forEach(t=>t.stop());
+
+  const cancelled=recCancel;
+  recording=false; scene.background=savedBg; setPlaying(wasPlaying);
+  $('rec-badge').classList.add('hidden'); $('rec-bar').style.width='0%';
+  $('export-btn').disabled=false;
+  $('export-btn').innerHTML='<i data-lucide="video" class="w-4 h-4" id="export-icon"></i><span id="export-label">Экспорт видео (.mp4)</span>'; icons();
+  if(cancelled){ toast('Запись отменена'); return; }
+  const blob=new Blob(chunks,{type:mime});
+  const col=getCols().find(c=>c.id===S.activeId);
+  download(blob,'virtualfit_'+safeName(col?col.name:'carousel')+(isMp4?'.mp4':'.webm'));
+  toast(isMp4?'Видео MP4 сохранено ✓':'Видео WebM сохранено ✓');
+}
+on('rec-cancel','click',()=>{ recCancel=true; });
+on('export-btn','click',()=>{ if(S.mode==='cards') exportPhoto(); else exportVideo(); });
+
+/* ───────── мобильные панели / клавиши ───────── */
+function closeDrawers(){ $('panel-collections').classList.remove('open'); $('ctrl-panel').classList.remove('open'); $('scrim').classList.add('hidden'); }
+on('tgl-left','click',()=>{ const o=$('panel-collections').classList.toggle('open'); $('ctrl-panel').classList.remove('open'); $('scrim').classList.toggle('hidden',!o); });
+on('tgl-right','click',()=>{ const o=$('ctrl-panel').classList.toggle('open'); $('panel-collections').classList.remove('open'); $('scrim').classList.toggle('hidden',!o); });
+on('scrim','click',closeDrawers);
+window.addEventListener('keydown',e=>{
+  const t=e.target; if(t&&/INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
+  if(e.code==='Space'){ e.preventDefault(); if(S.mode==='carousel') setPlaying(!S.playing); }
+  else if(e.key==='1') setMode('carousel');
+  else if(e.key==='2') setMode('cards');
+  else if(e.key==='r'||e.key==='R'||e.key==='к'||e.key==='К') $('reset-btn').click();
+  else if(e.key==='Escape'){ closeDrawers(); if(!$('modal').classList.contains('hidden')) $('modal-cancel').click(); }
+});
+
+/* ───────── старт ───────── */
+(async function boot(){
+  try {
+    icons(); applyAll(); setMode('carousel'); setPlaying(true); resize(); tick();
+    await Store.init();
+    await renderList();
+    const cols=getCols();
+    let id=S.activeId;
+    if(!cols.some(c=>c.id===id)) id = cols.length ? cols[0].id : null;
+    if(id) await selectCollection(id); else { updateCount(); renderCards(); }
+    resize();
+  } catch(e){ console.error(e); fatal('Не удалось запустить страницу: '+(e.message||e)); }
+})();
+</script>
+</body>
+</html>
